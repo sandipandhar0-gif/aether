@@ -1,0 +1,409 @@
+from fastapi import FastAPI, Header, HTTPException, Request, Response, Depends
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from dotenv import load_dotenv
+from psycopg.rows import dict_row
+import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
+from datetime import datetime
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+BASE_DIR = Path(__file__).resolve().parent
+DB = BASE_DIR / "aether.db"
+STATIC_DIR = BASE_DIR / "static"
+load_dotenv(BASE_DIR / ".env", override=True)
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
+FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
+MEMORY_POOL = ThreadPoolExecutor(max_workers=1)
+app = FastAPI(title="AETHER 0.5")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+def conn():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is missing from .env")
+    return psycopg.connect(DATABASE_URL, connect_timeout=15, row_factory=dict_row)
+
+def init_db():
+    with conn() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS messages (
+            id BIGSERIAL PRIMARY KEY, role TEXT, content TEXT, created TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS memories (
+            id BIGSERIAL PRIMARY KEY, text TEXT UNIQUE, created TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
+            migration_key TEXT PRIMARY KEY, created TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS chats (
+            id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT 'New chat',
+            created TEXT NOT NULL, updated TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires REAL NOT NULL, created TEXT NOT NULL)""")
+        c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS profile_id TEXT NOT NULL DEFAULT 'default'")
+        c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS chat_id TEXT")
+        # Preserve existing profile conversations as a single legacy chat.
+        profiles=c.execute("SELECT DISTINCT profile_id FROM messages WHERE chat_id IS NULL").fetchall()
+        for row in profiles:
+            pid=row["profile_id"]
+            legacy_id="legacy-"+pid
+            first=c.execute("SELECT content FROM messages WHERE profile_id=%s AND chat_id IS NULL AND role='user' ORDER BY id LIMIT 1",(pid,)).fetchone()
+            title=(first["content"][:48] if first else "Previous conversation")
+            stamp=datetime.now().isoformat(timespec="seconds")
+            c.execute("INSERT INTO chats (id,profile_id,title,created,updated) VALUES (%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING",(legacy_id,pid,title,stamp,stamp))
+            c.execute("UPDATE messages SET chat_id=%s WHERE profile_id=%s AND chat_id IS NULL",(legacy_id,pid))
+        c.execute("CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id,id)")
+        c.execute("CREATE INDEX IF NOT EXISTS chats_profile_updated_idx ON chats(profile_id,updated DESC)")
+        c.execute("ALTER TABLE memories ADD COLUMN IF NOT EXISTS profile_id TEXT NOT NULL DEFAULT 'default'")
+        # Legacy global uniqueness is replaced with uniqueness within a profile.
+        c.execute("ALTER TABLE memories DROP CONSTRAINT IF EXISTS memories_text_key")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS memories_profile_text_idx ON memories(profile_id, text)")
+        c.execute("CREATE INDEX IF NOT EXISTS messages_profile_id_idx ON messages(profile_id, id)")
+        c.execute("CREATE INDEX IF NOT EXISTS memories_profile_id_idx ON memories(profile_id, id DESC)")
+
+def migrate_old_database():
+    if not DB.exists():
+        print("No old SQLite database found. Skipping migration.")
+        return
+    migration_key = "sqlite_to_postgres_v1"
+    with sqlite3.connect(str(DB)) as old:
+        old.row_factory = sqlite3.Row
+        old_messages = [dict(row) for row in old.execute("SELECT role, content, created FROM messages ORDER BY id").fetchall()]
+        old_memories = [dict(row) for row in old.execute("SELECT text, created FROM memories ORDER BY id").fetchall()]
+    with conn() as c:
+        if c.execute("SELECT migration_key FROM schema_migrations WHERE migration_key=%s", (migration_key,)).fetchone():
+            print("Old database migration already completed.")
+            return
+        for item in old_messages:
+            c.execute("INSERT INTO messages (role, content, created) VALUES (%s,%s,%s)", (item["role"], item["content"], item["created"]))
+        for item in old_memories:
+            c.execute("INSERT INTO memories (text, created) VALUES (%s,%s) ON CONFLICT (text) DO NOTHING", (item["text"], item["created"]))
+        c.execute("INSERT INTO schema_migrations (migration_key, created) VALUES (%s,%s)", (migration_key, datetime.now().isoformat(timespec="seconds")))
+    print(f"Migration complete: {len(old_messages)} messages, {len(old_memories)} memories processed.")
+
+init_db()
+migrate_old_database()
+
+class Msg(BaseModel):
+    content: str
+    chat_id: str | None = None
+
+AUTH_COOKIE = "aether_session"
+SESSION_SECONDS = 60 * 60 * 24 * 30
+
+def _password_hash(password: str, salt: bytes | None = None):
+    salt = salt or secrets.token_bytes(16)
+    derived = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000)
+    return base64.b64encode(salt + derived).decode()
+
+def _verify_password(password: str, stored: str):
+    try:
+        raw = base64.b64decode(stored)
+        salt, expected = raw[:16], raw[16:]
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000)
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+def _session_hash(token: str):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def current_user(request: Request):
+    token = request.cookies.get(AUTH_COOKIE, "")
+    if not token: raise HTTPException(status_code=401, detail="Please log in")
+    with conn() as c:
+        row = c.execute("SELECT users.id,users.username FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=%s AND sessions.expires>%s", (_session_hash(token), time.time())).fetchone()
+    if not row: raise HTTPException(status_code=401, detail="Session expired")
+    return dict(row)
+
+
+def _set_session(response: Response, user_id: str):
+    token = secrets.token_urlsafe(40)
+    expires = time.time() + SESSION_SECONDS
+    with conn() as c:
+        c.execute("INSERT INTO sessions (token_hash,user_id,expires,created) VALUES (%s,%s,%s,%s)", (_session_hash(token), user_id, expires, datetime.now().isoformat(timespec="seconds")))
+    response.set_cookie(AUTH_COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=os.getenv("AETHER_COOKIE_SECURE", "0") == "1", path="/")
+
+def _clear_session(request: Request, response: Response):
+    token=request.cookies.get(AUTH_COOKIE, "")
+    if token:
+        with conn() as c: c.execute("DELETE FROM sessions WHERE token_hash=%s", (_session_hash(token),))
+    response.delete_cookie(AUTH_COOKIE, path="/", httponly=True, samesite="strict", secure=os.getenv("AETHER_COOKIE_SECURE", "0") == "1")
+
+class AuthInput(BaseModel):
+    username: str
+    password: str
+
+
+_AUTH_ATTEMPTS = {}
+def _check_auth_attempt(key):
+    now=time.time(); recent=[t for t in _AUTH_ATTEMPTS.get(key,[]) if now-t<600]
+    if len(recent)>=8: raise HTTPException(status_code=429, detail="Too many attempts. Please wait 10 minutes.")
+    recent.append(now); _AUTH_ATTEMPTS[key]=recent
+
+
+@app.post("/api/auth/register")
+def register(data: AuthInput, response: Response):
+    username=data.username.strip().lower()
+    _check_auth_attempt("register:"+username)
+    if not re.fullmatch(r"[a-z0-9_]{3,24}", username): raise HTTPException(status_code=400, detail="Username must be 3–24 characters: letters, numbers or underscore")
+    if len(data.password)<10 or len(data.password)>128: raise HTTPException(status_code=400, detail="Password must be at least 10 characters")
+    uid=str(uuid.uuid4())
+    try:
+        with conn() as c: c.execute("INSERT INTO users (id,username,password_hash,created) VALUES (%s,%s,%s,%s)", (uid,username,_password_hash(data.password),datetime.now().isoformat(timespec="seconds")))
+    except Exception as exc:
+        if "unique" in str(exc).lower(): raise HTTPException(status_code=409, detail="Username already exists")
+        raise
+    _set_session(response,uid)
+    return {"id":uid,"username":username}
+
+
+@app.post("/api/auth/login")
+def login(data: AuthInput, response: Response):
+    username=data.username.strip().lower()
+    _check_auth_attempt("login:"+username)
+    with conn() as c: row=c.execute("SELECT id,username,password_hash FROM users WHERE username=%s", (username,)).fetchone()
+    if not row or not _verify_password(data.password,row["password_hash"]): raise HTTPException(status_code=401, detail="Incorrect username or password")
+    _AUTH_ATTEMPTS.pop("login:"+username, None)
+    _set_session(response,row["id"])
+    return {"id":row["id"],"username":row["username"]}
+
+
+@app.get("/api/auth/me")
+def me(user=Depends(current_user)): return {"id":user["id"],"username":user["username"]}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response, user=Depends(current_user)):
+    _clear_session(request,response)
+    return {"ok":True}
+
+def get_profile(user):
+    return "user-"+user["id"]
+
+
+def current_profile(request: Request, response: Response):
+    token=request.cookies.get(AUTH_COOKIE, "")
+    if token:
+        with conn() as c:
+            row=c.execute("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=%s AND sessions.expires>%s", (_session_hash(token), time.time())).fetchone()
+        if row: return "user-"+row["id"]
+    guest=request.cookies.get("aether_guest", "")
+    if not re.fullmatch(r"[a-f0-9-]{36}", guest):
+        guest=str(uuid.uuid4())
+        response.set_cookie("aether_guest",guest,max_age=31536000,httponly=True,samesite="lax",secure=os.getenv("AETHER_COOKIE_SECURE","0")=="1",path="/")
+    return "guest-"+guest
+
+@app.get("/")
+def home():
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+@app.get("/api/chats")
+def list_chats(pid=Depends(current_profile)):
+    with conn() as c:
+        rows=c.execute("SELECT chats.id,chats.title,chats.created,chats.updated,(SELECT COUNT(*) FROM messages WHERE messages.chat_id=chats.id AND messages.profile_id=chats.profile_id) AS message_count FROM chats WHERE chats.profile_id=%s ORDER BY chats.updated DESC",(pid,)).fetchall()
+    return [dict(row) for row in rows]
+
+@app.post("/api/chats")
+def create_chat(pid=Depends(current_profile)):
+    chat_id="chat-"+str(__import__("uuid").uuid4())
+    now=datetime.now().isoformat(timespec="seconds")
+    with conn() as c:
+        c.execute("INSERT INTO chats (id,profile_id,title,created,updated) VALUES (%s,%s,%s,%s,%s)",(chat_id,pid,"New chat",now,now))
+    return {"id":chat_id,"title":"New chat","created":now,"updated":now}
+
+@app.get("/api/history")
+def history(chat_id: str = "", pid=Depends(current_profile)):
+    if not chat_id: return []
+    with conn() as c:
+        owned=c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
+        if not owned: return []
+        rows=c.execute("SELECT role,content,created FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id",(pid,chat_id)).fetchall()
+    return [dict(row) for row in rows]
+
+@app.get("/api/memories")
+def memories(pid=Depends(current_profile)):
+    with conn() as c:
+        rows = c.execute("SELECT text, created FROM memories WHERE profile_id=%s ORDER BY id DESC", (pid,)).fetchall()
+    return [dict(row) for row in rows]
+
+@app.delete("/api/history")
+def clear_history(pid=Depends(current_profile)):
+    with conn() as c:
+        c.execute("DELETE FROM messages WHERE profile_id=%s", (pid,))
+    return {"ok": True}
+
+MEMORY_CATEGORIES = {
+    "favorite_sport": ["favorite sport", "favourite sport", "fav sport", "sports", "sport", "football", "soccer", "cricket", "basketball", "tennis"],
+    "favorite_game": ["favorite game", "favourite game", "fav game", "game", "gaming"],
+    "favorite_team": ["favorite team", "favourite team", "fav team", "team"],
+    "favorite_person": ["favorite footballer", "favourite footballer", "favorite player", "favourite player", "favorite person"],
+}
+
+def _category_for_text(text):
+    low=text.lower()
+    if re.search(r"favorite\s+sport|favourite\s+sport|fav\s+sport|\bsport\b",low): return "favorite_sport"
+    if re.search(r"favorite\s+game|favourite\s+game|fav\s+game|\bgame\b",low): return "favorite_game"
+    if re.search(r"favorite\s+team|favourite\s+team|fav\s+team|\bteam\b",low): return "favorite_team"
+    if re.search(r"favorite\s+(?:footballer|player|person|celebrity)|favourite\s+(?:footballer|player|person|celebrity)|fav\s+(?:footballer|player)",low): return "favorite_person"
+    return None
+
+def _extract_explicit_facts(text):
+    facts=[]
+    # Explicit favorite/favourite sport phrasing is saved deterministically (no model call).
+    patterns=[r"(?:my|the)\s+(?:favorite|favourite|fav)\s+sport\s+(?:is|:|=)\s*([\w -]{2,40})",
+             r"(?:i|we)\s+(?:really\s+)?(?:love|like)\s+([\w -]{2,30})\s+(?:the\s+)?(?:most|best)"]
+    for pat in patterns:
+        m=re.search(pat,text.strip(),re.I)
+        if m:
+            value=m.group(1).strip(" .,!?:;\"'").lower()
+            value=re.sub(r"\s+"," ",value)
+            if value and len(value)<=40:
+                facts.append(("favorite_sport", "favorite sport: "+value)); break
+    # Simple explicit statements like “I love football” or “I like football”.
+    if not facts:
+        m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|enjoy|prefer)|my\s+fav(?:orite|ourite)?\s+sport\s+is)\s+([\w-]{2,25})\b",text.strip(),re.I)
+        if m:
+            value=m.group(1).lower()
+            if value in {"football","soccer","cricket","basketball","tennis","badminton","hockey","volleyball","rugby","baseball","boxing","golf"}:
+                facts.append(("favorite_sport", "favorite sport: "+value))
+    # Save explicitly stated games/interests independent of model extraction.
+    m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|enjoy|play)|my\s+(?:favorite|favourite|fav)\s+game\s+is)\s+([A-Za-z][A-Za-z0-9 .\-]{1,40})",text.strip(),re.I)
+    if m:
+        value=m.group(1).strip(" .,!?:;").lower()
+        value=re.sub(r"\s+"," ",value)
+        if value and value not in {"bro","gaming","games","football","soccer","cricket"}:
+            facts.append(("favorite_game", "favorite game: "+value))
+    # Save explicitly stated favorite player/person, independent of model extraction.
+    m=re.search(r"(?:my|the)\s+(?:favorite|favourite|fav)\s+(?:footballer|player|person|celebrity)\s+(?:is|:|=)\s+([A-Za-z][A-Za-z0-9 .\-]{1,50})",text.strip(),re.I)
+    if m:
+        value=m.group(1).strip(" .,!?:;")
+        facts.append(("favorite_person", "favorite footballer/player: "+value))
+    if not any(cat=="favorite_person" for cat,_ in facts):
+        m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|admire)|my\s+(?:favorite|favourite|fav)\s+(?:footballer|player)\s+is)\s+([A-Za-z][A-Za-z0-9 .\-]{1,40})",text.strip(),re.I)
+        if m:
+            value=m.group(1).strip(" .,!?:;")
+            if value.lower() not in {"football","soccer","cricket","basketball","tennis","gaming"}:
+                facts.append(("favorite_person", "favorite footballer/player: "+value))
+    return facts
+
+def save_explicit_memories(text, profile_id):
+    facts=_extract_explicit_facts(text)
+    if not facts: return 0
+    with conn() as c:
+        for category, memory in facts:
+            # Replace an outdated fact in this category for this profile only.
+            prefix=memory.split(":",1)[0]+":"
+            c.execute("DELETE FROM memories WHERE profile_id=%s AND text ILIKE %s",(profile_id,prefix+"%"))
+            c.execute("INSERT INTO memories (text,created,profile_id) VALUES (%s,%s,%s) ON CONFLICT (profile_id,text) DO NOTHING",(memory,datetime.now().isoformat(timespec="seconds"),profile_id))
+    return len(facts)
+
+def recall(query, profile_id, limit=8):
+    q=query.lower()
+    categories=[]
+    if re.search(r"sport|football|soccer|cricket|basketball|tennis|what sport|which sport",q): categories.append("favorite_sport")
+    if re.search(r"game|gaming",q): categories.append("favorite_game")
+    if re.search(r"team",q): categories.append("favorite_team")
+    if re.search(r"footballer|player|person|celebrity|who is my fav|what is my fav|what\\s+is\\s+my\\s+(?:favorite|favourite)|who\\s+is\\s+my\\s+(?:favorite|favourite)",q): categories.append("favorite_person")
+    profile_question=bool(re.search(r"\\b(?:about me|my hobbies|hobbies|interests|favorites|favourites|what do i like|what i like|know about me|my preferences|my goals)\\b",q))
+    with conn() as c:
+        rows=c.execute("SELECT text FROM memories WHERE profile_id=%s",(profile_id,)).fetchall()
+    scored=[]
+    stop={"what","whats","which","tell","about","mine","your","you","are","was","the","and","for","with","this","that","have","from","does","like","know","remember","favorite","favourite","fav","sport","sports","game","gaming","team","most","best","hobby","hobbies","interest","interests","preferences"}
+    words=set(re.findall(r"[a-zA-Z0-9]{3,}",q))-stop
+    for row in rows:
+        memory=row["text"]
+        category=_category_for_text(memory)
+        tokens=set(re.findall(r"[a-zA-Z0-9]{3,}",memory.lower()))-stop
+        score=len(words & tokens)
+        if category in categories: score+=5
+        if profile_question: score+=2
+        if score: scored.append((score,memory))
+    scored.sort(key=lambda item:(-item[0],item[1].lower()))
+    return [memory for _,memory in scored[:limit]]
+
+def _request_model(model, contents, system_instruction, temperature, max_output_tokens):
+    url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload={"contents":contents,"generationConfig":{"temperature":temperature,"maxOutputTokens":max_output_tokens}}
+    if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
+    request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
+    with urllib.request.urlopen(request, timeout=35) as response: result=json.loads(response.read().decode())
+    candidates=result.get("candidates") or []
+    if not candidates: raise RuntimeError("Gemini returned no response candidate.")
+    parts=candidates[0].get("content",{}).get("parts",[])
+    answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
+    if not answer.strip(): raise RuntimeError("Gemini returned an empty response.")
+    return answer.strip()
+
+def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200):
+    if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
+    tried=[]; last_error=None
+    for model in FALLBACK_MODELS:
+        tried.append(model)
+        for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
+            try: return _request_model(model,contents,system_instruction,temperature,max_output_tokens)
+            except urllib.error.HTTPError as exc:
+                body=exc.read().decode("utf-8",errors="replace")
+                try: detail=json.loads(body).get("error",{}).get("message",body)
+                except Exception: detail=body
+                last_error=f"Gemini HTTP {exc.code}: {detail[:250]}"
+                if exc.code not in (429,500,502,503,504): raise RuntimeError(last_error)
+                if attempt==0 and model==FALLBACK_MODELS[0]: time.sleep(1.5)
+            except (TimeoutError,urllib.error.URLError) as exc:
+                last_error=f"Gemini connection failed: {getattr(exc,'reason',exc)}"; break
+    raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))
+
+def store_memories(user_text, profile_id):
+    prompt=("Read the user's latest message and extract useful, durable personal context for future chats. Capture a broad range, not just games: hobbies and activities (sports, gaming, music, art, reading, coding, etc.), favorites (teams, players, songs, artists, movies, food, places, colors, and other favorites), interests, skills they are learning, goals and ambitions, preferences, ongoing projects, and important non-sensitive life context. Only save information the user clearly stated; don't turn a one-time mention into a favorite, don't infer, and don't save temporary moods or trivial details. Keep each memory as a concise standalone fact in the user's own meaning. Avoid duplicates and overly broad statements. Do not save sensitive personal information, health details, precise location, contact details, secrets, or passwords. Return ONLY a JSON array of short strings, up to 4 items; return [] if nothing durable/useful.")
+    try:
+        raw=gemini([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=250)
+        raw=re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$","",raw.strip(),flags=re.I)
+        items=json.loads(raw)
+        if isinstance(items,list):
+            with conn() as c:
+                for item in items[:4]:
+                    if isinstance(item,str) and 5<=len(item.strip())<=240:
+                        c.execute("INSERT INTO memories (text,created,profile_id) VALUES (%s,%s,%s) ON CONFLICT (profile_id,text) DO NOTHING",(item.strip(),datetime.now().isoformat(timespec="seconds"),profile_id))
+    except Exception as exc: print("Memory extraction failed:",str(exc)[:200])
+
+@app.post("/api/chat")
+def chat(m: Msg, pid=Depends(current_profile)):
+    user=m.content.strip()
+    if not user: return {"reply":"","recalled":[]}
+    chat_id=(m.chat_id or "").strip()
+    if not chat_id: raise HTTPException(status_code=400,detail="chat_id is required")
+    with conn() as c:
+        owned=c.execute("SELECT id,title FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
+        if not owned: raise HTTPException(status_code=404,detail="Chat not found")
+        now=datetime.now().isoformat(timespec="seconds")
+        c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("user",user,now,pid,chat_id))
+        if owned["title"]=="New chat":
+            title=user[:48].strip() or "New chat"
+            c.execute("UPDATE chats SET title=%s,updated=%s WHERE id=%s AND profile_id=%s",(title,now,chat_id,pid))
+        else:
+            c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(now,chat_id,pid))
+    # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on Gemini.
+    try: save_explicit_memories(user,pid)
+    except Exception as exc: print("Explicit memory save failed:",str(exc)[:160])
+    recalled=recall(user,pid)
+    memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
+    with conn() as c:
+        recent=c.execute("SELECT role,content FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 20",(pid,chat_id)).fetchall()
+    recent=list(reversed(recent))
+    contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
+    system=("You are AETHER, a thoughtful, capable, natural conversational AI. Talk warmly without pretending to be human. Listen carefully; do not turn every message into advice or a checklist. Be curious, clear, honest, and useful. Use humor when it fits. Do not claim exclusive relationships or emotional dependence. Use remembered context quietly and only when relevant.\n\n"+memory_context)
+    try: reply=gemini(contents,system_instruction=system)
+    except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
+    with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
+    if not reply.startswith("I couldn't get a response") and not _extract_explicit_facts(user): MEMORY_POOL.submit(store_memories,user,pid)
+    return {"reply":reply,"recalled":recalled}
