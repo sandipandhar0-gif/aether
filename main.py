@@ -314,8 +314,8 @@ def recall(query, profile_id, limit=8):
     if re.search(r"sport|football|soccer|cricket|basketball|tennis|what sport|which sport",q): categories.append("favorite_sport")
     if re.search(r"game|gaming",q): categories.append("favorite_game")
     if re.search(r"team",q): categories.append("favorite_team")
-    if re.search(r"footballer|player|person|celebrity|who is my fav|what is my fav|what\\s+is\\s+my\\s+(?:favorite|favourite)|who\\s+is\\s+my\\s+(?:favorite|favourite)",q): categories.append("favorite_person")
-    profile_question=bool(re.search(r"\\b(?:about me|my hobbies|hobbies|interests|favorites|favourites|what do i like|what i like|know about me|my preferences|my goals)\\b",q))
+    if re.search(r"footballer|player|person|celebrity|who\s+is\s+my\s+fav|what\s+is\s+my\s+fav|what\s+is\s+my\s+(?:favorite|favourite)|who\s+is\s+my\s+(?:favorite|favourite)",q): categories.append("favorite_person")
+    profile_question=bool(re.search(r"\b(?:about me|my hobbies|hobbies|interests|favorites|favourites|what do i like|what i like|know about me|my preferences|my goals)\b",q))
     with conn() as c:
         rows=c.execute("SELECT text FROM memories WHERE profile_id=%s",(profile_id,)).fetchall()
     scored=[]
@@ -364,7 +364,10 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
     raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))
 
 def store_memories(user_text, profile_id):
-    prompt=("Read the user's latest message and extract useful, durable personal context for future chats. Capture a broad range, not just games: hobbies and activities (sports, gaming, music, art, reading, coding, etc.), favorites (teams, players, songs, artists, movies, food, places, colors, and other favorites), interests, skills they are learning, goals and ambitions, preferences, ongoing projects, and important non-sensitive life context. Only save information the user clearly stated; don't turn a one-time mention into a favorite, don't infer, and don't save temporary moods or trivial details. Keep each memory as a concise standalone fact in the user's own meaning. Avoid duplicates and overly broad statements. Do not save sensitive personal information, health details, precise location, contact details, secrets, or passwords. Return ONLY a JSON array of short strings, up to 4 items; return [] if nothing durable/useful.")
+    with conn() as c:
+        existing = [row["text"] for row in c.execute("SELECT text FROM memories WHERE profile_id=%s ORDER BY id DESC LIMIT 100",(profile_id,)).fetchall()]
+    existing_context = "\n".join("- "+item for item in existing) if existing else "(none)"
+    prompt=("Read the user's latest message and extract useful, durable personal context for future chats. Capture a broad range, not just games: hobbies and activities (sports, gaming, music, art, reading, coding, etc.), favorites (teams, players, songs, artists, movies, food, places, colors, and other favorites), interests, skills they are learning, goals and ambitions, preferences, ongoing projects, and important non-sensitive life context. Only save information the user clearly stated; don't turn a one-time mention into a favorite, don't infer, and don't save temporary moods or trivial details. Keep each memory as a concise standalone fact in the user's own meaning. Avoid duplicates and overly broad statements. Do not save a fact if it is already represented by one of the user's existing memories listed below. Do not save sensitive personal information, health details, precise location, contact details, secrets, or passwords. Return ONLY a JSON array of short strings, up to 4 items; return [] if nothing new and durable/useful.\\n\\nExisting memories for this same user (for duplicate avoidance only):\\n"+existing_context)
     try:
         raw=gemini([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=250)
         raw=re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$","",raw.strip(),flags=re.I)
@@ -405,5 +408,5 @@ def chat(m: Msg, pid=Depends(current_profile)):
     try: reply=gemini(contents,system_instruction=system)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
-    if not reply.startswith("I couldn't get a response") and not _extract_explicit_facts(user): MEMORY_POOL.submit(store_memories,user,pid)
+    if not reply.startswith("I couldn't get a response"): MEMORY_POOL.submit(store_memories,user,pid)
     return {"reply":reply,"recalled":recalled}
