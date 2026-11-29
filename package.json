@@ -1,0 +1,24 @@
+{
+  "name": "aether_0.5_cloud_upgrade",
+  "version": "1.0.0",
+  "description": "This update replaces the Ollama connection with Google's Gemini API. The chat UI stays the same, and the existing SQLite conversation/memory database format is preserved.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"No automated tests configured\" && exit 0",
+    "android:add": "cap add android",
+    "android:sync": "cap sync android",
+    "android:open": "cap open android"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "typescript": "^7.0.2"
+  }
+}
