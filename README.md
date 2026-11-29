@@ -21,7 +21,7 @@ The Android build uses that same public HTTPS URL to load the hosted AETHER app 
 
 ## Build the Android APK without Android Studio
 
-1. Push this project to a private GitHub repository. Include `package-lock.json`, `android/`, `static/`, `main.py`, `requirements.txt`, `Dockerfile`, and `render.yaml`.
+1. Keep this repository free of secrets and push the project files to GitHub. The Android project is generated during the workflow.
 2. In GitHub, open **Actions → Build AETHER Android APK → Run workflow**.
 3. Enter the public Render HTTPS URL, for example `https://your-service.onrender.com`.
 4. Wait for the workflow to finish successfully.
