@@ -1,0 +1,53 @@
+name: Publish AETHER Android Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-android-release.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out AETHER
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Generate Android platform
+        run: npx cap add android
+
+      - name: Sync Capacitor Android project
+        env:
+          AETHER_WEB_URL: https://aether-web-st0b.onrender.com
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: AETHER v1.0.0
+          generate_release_notes: true
+          make_latest: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk
