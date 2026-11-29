@@ -1,11 +1,16 @@
 name: Build AETHER Android APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-android.yml"
   workflow_dispatch:
     inputs:
       aether_web_url:
-        description: "Public HTTPS URL of the deployed AETHER backend (required for remote use)"
-        required: true
+        description: "Public HTTPS URL of the deployed AETHER backend"
+        required: false
+        default: "https://aether-web-st0b.onrender.com"
         type: string
 
 permissions:
@@ -35,7 +40,7 @@ jobs:
 
       - name: Validate deployment URL
         env:
-          AETHER_WEB_URL: ${{ inputs.aether_web_url }}
+          AETHER_WEB_URL: ${{ inputs.aether_web_url || 'https://aether-web-st0b.onrender.com' }}
         run: |
           node -e "const u=new URL(process.env.AETHER_WEB_URL); if(u.protocol!=='https:') process.exit(1); console.log('Using HTTPS AETHER deployment:',u.origin)"
 
@@ -44,7 +49,7 @@ jobs:
 
       - name: Sync Capacitor Android project
         env:
-          AETHER_WEB_URL: ${{ inputs.aether_web_url }}
+          AETHER_WEB_URL: ${{ inputs.aether_web_url || 'https://aether-web-st0b.onrender.com' }}
         run: npx cap sync android
 
       - name: Build debug APK
