@@ -1,0 +1,18 @@
+{
+  "name": "AETHER Personal AI",
+  "short_name": "AETHER",
+  "description": "Your personal AI conversation space.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080810",
+  "theme_color": "#080810",
+  "icons": [
+    {
+      "src": "/static/aether-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
