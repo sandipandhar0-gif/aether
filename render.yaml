@@ -2,6 +2,7 @@ services:
   - type: web
     name: aether-web
     runtime: docker
+    plan: free
     healthCheckPath: /
     envVars:
       - key: DATABASE_URL
