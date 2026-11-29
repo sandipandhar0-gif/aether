@@ -14,7 +14,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -56,10 +56,19 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AETHER-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish public GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0 android/app/build/outputs/apk/debug/app-debug.apk \
+            --title "AETHER Android v0.1.0" \
+            --notes "First public AETHER Android test build. Download the APK below and install it on your Android device. Requires internet access to connect to the hosted AETHER service." \
+            --latest
