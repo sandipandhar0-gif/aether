@@ -8,7 +8,7 @@ Render will ask you to connect your GitHub account and review the web service an
 
 **Important about free hosting:** Render's free web service sleeps after 15 minutes of inactivity, and a free PostgreSQL database expires after 30 days. The database may be deleted after its grace period, taking AETHER's saved chats and memories with it. Treat free hosting as a temporary test only; use a paid database for long-term memory, with a parent/guardian handling any billing decision.
 
- is a FastAPI + PostgreSQL AI chat app with a Capacitor Android wrapper.
+AETHER is a FastAPI + PostgreSQL AI chat app with a Capacitor Android wrapper.
 
 ## Important security notes
 
