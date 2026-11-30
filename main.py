@@ -7,6 +7,7 @@ from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from typing import Literal
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -51,6 +52,9 @@ def init_db():
             id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires REAL NOT NULL, created TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS personality_settings (
+            profile_id TEXT PRIMARY KEY, tone TEXT NOT NULL, warmth TEXT NOT NULL,
+            humor TEXT NOT NULL, response_length TEXT NOT NULL, updated TEXT NOT NULL)""")
         c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS profile_id TEXT NOT NULL DEFAULT 'default'")
         c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS chat_id TEXT")
         # Preserve existing profile conversations as a single legacy chat.
@@ -101,6 +105,12 @@ class Msg(BaseModel):
 
 class RegenerateMsg(BaseModel):
     chat_id: str
+
+class PersonalitySettings(BaseModel):
+    tone: Literal["balanced", "casual", "focused"] = "balanced"
+    warmth: Literal["warm", "neutral", "friendly"] = "warm"
+    humor: Literal["light", "off"] = "light"
+    response_length: Literal["balanced", "short", "detailed"] = "balanced"
 
 AUTH_COOKIE = "aether_session"
 SESSION_SECONDS = 60 * 60 * 24 * 30
@@ -241,6 +251,47 @@ def memories(pid=Depends(current_profile)):
         rows = c.execute("SELECT text, created FROM memories WHERE profile_id=%s ORDER BY id DESC", (pid,)).fetchall()
     return [dict(row) for row in rows]
 
+PERSONALITY_OPTIONS = {
+    "tone": {"balanced", "casual", "focused"},
+    "warmth": {"warm", "neutral", "friendly"},
+    "humor": {"light", "off"},
+    "response_length": {"balanced", "short", "detailed"},
+}
+
+def _default_personality_settings():
+    defaults = {
+        "tone": os.getenv("AETHER_TONE", "balanced").strip().lower(),
+        "warmth": os.getenv("AETHER_WARMTH", "warm").strip().lower(),
+        "humor": os.getenv("AETHER_HUMOR", "light").strip().lower(),
+        "response_length": os.getenv("AETHER_RESPONSE_LENGTH", "balanced").strip().lower(),
+    }
+    fallbacks = {"tone": "balanced", "warmth": "warm", "humor": "light", "response_length": "balanced"}
+    return {key: value if value in PERSONALITY_OPTIONS[key] else fallbacks[key] for key, value in defaults.items()}
+
+def get_personality_settings(profile_id):
+    with conn() as c:
+        row = c.execute("SELECT tone,warmth,humor,response_length FROM personality_settings WHERE profile_id=%s",(profile_id,)).fetchone()
+    return _default_personality_settings() if not row else dict(row)
+
+@app.get("/api/personality")
+def read_personality_settings(pid=Depends(current_profile)):
+    return get_personality_settings(pid)
+
+@app.put("/api/personality")
+def update_personality_settings(settings: PersonalitySettings, pid=Depends(current_profile)):
+    values = settings.dict()
+    with conn() as c:
+        c.execute(
+            """INSERT INTO personality_settings (profile_id,tone,warmth,humor,response_length,updated)
+               VALUES (%s,%s,%s,%s,%s,%s)
+               ON CONFLICT (profile_id) DO UPDATE SET tone=EXCLUDED.tone,
+               warmth=EXCLUDED.warmth, humor=EXCLUDED.humor,
+               response_length=EXCLUDED.response_length, updated=EXCLUDED.updated""",
+            (pid, values["tone"], values["warmth"], values["humor"], values["response_length"],
+             datetime.now().isoformat(timespec="seconds"))
+        )
+    return values
+
 @app.delete("/api/history")
 def clear_history(pid=Depends(current_profile)):
     with conn() as c:
@@ -362,12 +413,12 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
             answer += "\n\nSources:\n" + "\n".join("- "+title+": "+uri for title,uri in sources[:6])
     return answer.strip()
 
-def _aether_personality_prompt():
-    # Controlled server-side personality settings; unknown values safely fall back.
-    tone=os.getenv("AETHER_TONE", "balanced").strip().lower()
-    warmth=os.getenv("AETHER_WARMTH", "warm").strip().lower()
-    humor=os.getenv("AETHER_HUMOR", "light").strip().lower()
-    length=os.getenv("AETHER_RESPONSE_LENGTH", "balanced").strip().lower()
+def _aether_personality_prompt(settings=None):
+    settings = settings or _default_personality_settings()
+    tone = settings.get("tone", "balanced")
+    warmth = settings.get("warmth", "warm")
+    humor = settings.get("humor", "light")
+    length = settings.get("response_length", "balanced")
     tone_map={"balanced":"natural and balanced","casual":"casual and conversational","focused":"clear and focused"}
     warmth_map={"warm":"warm and considerate","neutral":"polite and neutral","friendly":"friendly and encouraging"}
     humor_map={"light":"use light humor when it naturally fits","off":"avoid jokes unless the user starts joking"}
@@ -464,7 +515,7 @@ def chat(m: Msg, pid=Depends(current_profile)):
         recent=c.execute("SELECT role,content FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 20",(pid,chat_id)).fetchall()
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
-    system=(_aether_personality_prompt()+"\n\n"+memory_context)
+    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user)
     if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
@@ -503,7 +554,7 @@ def regenerate_chat(m: RegenerateMsg, pid=Depends(current_profile)):
     recalled=recall(user,pid)
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
-    system=(_aether_personality_prompt()+"\n\n"+memory_context)
+    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user)
     if web_search:
         system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
