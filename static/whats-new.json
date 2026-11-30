@@ -1,8 +1,12 @@
 {
-  "version": "0.7.1",
+  "version": "0.7.2",
   "title": "What's new in AETHER",
-  "subtitle": "AETHER just got a little more personal.",
+  "subtitle": "AETHER replies are easier to reuse and retry.",
   "items": [
+    {
+      "title": "Copy and regenerate replies",
+      "description": "Copy any AETHER answer, or regenerate the latest reply without adding a duplicate message to your conversation."
+    },
     {
       "title": "A fresh start",
       "description": "AETHER now opens on its welcome screen instead of jumping straight into your last chat."
