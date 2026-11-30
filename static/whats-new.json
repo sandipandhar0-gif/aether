@@ -1,5 +1,5 @@
 {
-  "version": "0.7.0",
+  "version": "0.7.1",
   "title": "What's new in AETHER",
   "subtitle": "AETHER just got a little more personal.",
   "items": [
@@ -14,6 +14,10 @@
     {
       "title": "Eclipse experience",
       "description": "A refined dark Eclipse interface across desktop and mobile."
+    },
+    {
+      "title": "Welcome suggestions now work",
+      "description": "Tap any welcome suggestion to start a real chat with AETHER—organize your thoughts, learn something interesting, or brainstorm ideas."
     }
   ]
 }
