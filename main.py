@@ -332,31 +332,57 @@ def recall(query, profile_id, limit=8):
     scored.sort(key=lambda item:(-item[0],item[1].lower()))
     return [memory for _,memory in scored[:limit]]
 
-def _request_model(model, contents, system_instruction, temperature, max_output_tokens):
+def _request_model(model, contents, system_instruction, temperature, max_output_tokens, web_search=False):
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload={"contents":contents,"generationConfig":{"temperature":temperature,"maxOutputTokens":max_output_tokens}}
     if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
+    if web_search: payload["tools"]=[{"googleSearch":{}}]
     request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
-    with urllib.request.urlopen(request, timeout=35) as response: result=json.loads(response.read().decode())
+    with urllib.request.urlopen(request, timeout=45) as response: result=json.loads(response.read().decode())
     candidates=result.get("candidates") or []
     if not candidates: raise RuntimeError("Gemini returned no response candidate.")
-    parts=candidates[0].get("content",{}).get("parts",[])
+    candidate=candidates[0]
+    parts=candidate.get("content",{}).get("parts",[])
     answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
     if not answer.strip(): raise RuntimeError("Gemini returned an empty response.")
+    if web_search:
+        chunks=(candidate.get("groundingMetadata") or {}).get("groundingChunks") or []
+        sources=[]; seen=set()
+        for chunk in chunks:
+            web=chunk.get("web") if isinstance(chunk,dict) else None
+            uri=web.get("uri") if isinstance(web,dict) else None
+            title=web.get("title") if isinstance(web,dict) else None
+            if isinstance(uri,str) and uri.startswith(("http://","https://")) and uri not in seen:
+                seen.add(uri); sources.append((title or uri,uri))
+        if sources:
+            answer += "\\n\\nSources:\\n" + "\\n".join("- "+title+": "+uri for title,uri in sources[:6])
     return answer.strip()
 
-def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200):
+def _should_search_web(text):
+    explicit=r"\\b(search (the )?(web|internet|online)|look up (online|on the web)|find (online|on the web)|browse|google)\\b"
+    fresh=r"\\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|update)\\b"
+    return bool(re.search(explicit,text,re.I) or re.search(fresh,text,re.I))
+
+def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
     tried=[]; last_error=None
     for model in FALLBACK_MODELS:
         tried.append(model)
         for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
-            try: return _request_model(model,contents,system_instruction,temperature,max_output_tokens)
+            try:
+                return _request_model(model,contents,system_instruction,temperature,max_output_tokens,web_search)
             except urllib.error.HTTPError as exc:
                 body=exc.read().decode("utf-8",errors="replace")
                 try: detail=json.loads(body).get("error",{}).get("message",body)
                 except Exception: detail=body
                 last_error=f"Gemini HTTP {exc.code}: {detail[:250]}"
+                # If Google Search grounding isn't available for this model/API, retry this request without search.
+                if web_search and exc.code in (400,404):
+                    try:
+                        return _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
+                    except Exception as plain_exc:
+                        last_error=f"Web search unavailable; plain Gemini retry failed: {str(plain_exc)[:250]}"
+                        break
                 if exc.code not in (429,500,502,503,504): raise RuntimeError(last_error)
                 if attempt==0 and model==FALLBACK_MODELS[0]: time.sleep(1.5)
             except (TimeoutError,urllib.error.URLError) as exc:
@@ -405,7 +431,7 @@ def chat(m: Msg, pid=Depends(current_profile)):
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
     system=("You are AETHER, a thoughtful, capable, natural conversational AI. Talk warmly without pretending to be human. Listen carefully; do not turn every message into advice or a checklist. Be curious, clear, honest, and useful. Use humor when it fits. Do not claim exclusive relationships or emotional dependence. Use remembered context quietly and only when relevant.\n\n"+memory_context)
-    try: reply=gemini(contents,system_instruction=system)
+    web_search=_should_search_web(user)\n    if web_search: system += "\\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."\n    try: reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
     if not reply.startswith("I couldn't get a response"): MEMORY_POOL.submit(store_memories,user,pid)
