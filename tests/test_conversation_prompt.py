@@ -7,9 +7,18 @@ SOURCE = Path(__file__).resolve().parents[1] / "main.py"
 
 def load_prompt_builder():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_aether_personality_prompt")
-    isolated = ast.Module(body=[function], type_ignores=[])
-    namespace = {"os": os}
+    names = {"_default_personality_settings", "_aether_personality_prompt"}
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    namespace = {
+        "os": os,
+        "PERSONALITY_OPTIONS": {
+            "tone": {"balanced", "casual", "focused"},
+            "warmth": {"warm", "neutral", "friendly"},
+            "humor": {"light", "off"},
+            "response_length": {"balanced", "short", "detailed"},
+        },
+    }
+    isolated = ast.Module(body=functions, type_ignores=[])
     exec(compile(isolated, str(SOURCE), "exec"), namespace)
     return namespace["_aether_personality_prompt"]
 
