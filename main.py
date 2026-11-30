@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,8 @@ GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
 app = FastAPI(title="AETHER 0.5")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# Memory extraction must never delay the user's chat response.
+_MEMORY_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aether-memory")
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
@@ -372,6 +375,8 @@ def _aether_personality_prompt():
         "Humor: "+humor_map.get(humor,"use light humor when it naturally fits")+". "
         "Aim for "+length_map.get(length,"moderate length, with detail when useful")+". "
         "Listen carefully; don't turn every message into advice or a checklist. "
+        "When the user shares a feeling or a casual life update (for example, being tired, bored, stressed, or having a rough day), "
+        "respond naturally and empathetically even if they did not ask a question; acknowledge it briefly and optionally ask one gentle follow-up. "
         "Be curious, clear, honest, and useful. Don't pretend to be human or claim exclusive relationships or emotional dependence. "
         "Use remembered context quietly and only when relevant."
     )
@@ -454,11 +459,11 @@ def chat(m: Msg, pid=Depends(current_profile)):
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
-    # Persist broad memory extraction before returning the response. A detached
-    # executor task could be lost when a free instance sleeps or restarts.
+    # Run broad memory extraction in the background so a second model call
+    # cannot hold up an otherwise successful chat response.
     if not reply.startswith("I couldn't get a response"):
         try:
-            store_memories(user,pid)
+            _MEMORY_EXECUTOR.submit(store_memories,user,pid)
         except Exception as exc:
-            print("Memory extraction failed:",str(exc)[:200])
+            print("Memory extraction scheduling failed:",str(exc)[:200])
     return {"reply":reply,"recalled":recalled}
