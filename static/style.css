@@ -278,3 +278,21 @@ body[data-aether-state="responding"] .ring-two{animation:eclipse-ring-spin 16s l
 .date-separator{display:flex;align-items:center;align-self:center;gap:12px;width:min(100%,480px);margin:5px auto;color:#827b91;font-size:10px;line-height:1;letter-spacing:.08em;text-transform:uppercase}
 .date-separator::before,.date-separator::after{content:"";flex:1;border-top:1px solid rgba(160,140,200,.14)}
 @media(max-width:600px){.message-time{font-size:9px}.date-separator{margin:3px auto;font-size:9px}}
+
+/* Personality settings — compact, accessible Eclipse dialog */
+.personality-overlay{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,3,5,.82);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+.personality-overlay.hidden{display:none}
+.personality-card{width:min(460px,100%);max-height:88dvh;overflow:auto;padding:26px;border:1px solid rgba(214,157,83,.3);border-radius:22px;background:linear-gradient(155deg,#191612,#0b0a09);box-shadow:0 28px 90px rgba(0,0,0,.58)}
+.personality-kicker{font-size:9px;letter-spacing:2.5px;color:#bd8951;text-align:center}
+.personality-card h2{margin:10px 0 7px;text-align:center;font-family:'Space Grotesk',sans-serif;color:#f2e8d9}
+.personality-card>p{margin:0 0 21px;text-align:center;color:#9b8d7a;font-size:12px;line-height:1.6}
+.personality-card label{display:block;margin:14px 0 7px;color:#d6c5ad;font-size:12px}
+.personality-card select{width:100%;padding:12px 13px;border:1px solid rgba(201,151,88,.22);border-radius:11px;background:#17130f;color:#f0e5d5;font:inherit;font-size:13px;outline:none}
+.personality-card select:focus-visible,.personality-actions button:focus-visible{outline:2px solid #e4a454;outline-offset:3px}
+.personality-status{min-height:20px;margin-top:14px;color:#b99a70;font-size:11px;line-height:1.5}
+.personality-status.error{color:#e3a08a}
+.personality-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:10px}
+.personality-actions button{padding:11px 14px;border:1px solid rgba(213,159,89,.3);border-radius:11px;background:linear-gradient(135deg,#b77a3c,#8e592b);color:#fff2df;font-size:12px}
+.personality-actions .personality-cancel{background:rgba(40,32,23,.6);color:#c6b69f;border-color:rgba(201,151,88,.18)}
+.personality-actions button:disabled{opacity:.6;cursor:wait}
+@media(max-width:480px){.personality-card{padding:22px 18px}.personality-actions{display:grid;grid-template-columns:1fr 1fr}.personality-actions button{padding:12px 8px}}
