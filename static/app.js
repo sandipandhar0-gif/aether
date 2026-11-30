@@ -49,7 +49,89 @@ document.getElementById('personality-save').addEventListener('click',async()=>{
 
 document.getElementById('auth-guest').addEventListener('click',()=>{document.getElementById('auth-overlay').classList.add('hidden');boot();});
 async function checkAuth(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return false;currentUser=await r.json();document.getElementById('auth-overlay').classList.add('hidden');return true;}catch{return false;}}
-async function refreshChatList(){const box=document.getElementById('chat-list');try{const r=await fetch('/api/chats',{credentials:'same-origin'});if(!r.ok)throw new Error('list failed');const chats=await r.json();box.innerHTML='';const visible=chats.filter(c=>c.message_count>0);if(!visible.length){box.innerHTML='<div class="chat-list-empty">Your chats will appear here</div>';return;}visible.forEach(c=>{const b=document.createElement('button');b.className='conversation-item'+(c.id===activeChatId?' selected':'');b.title=c.title;b.textContent=c.title||'New chat';b.addEventListener('click',()=>openChat(c.id));box.appendChild(b);});}catch(e){box.innerHTML='<div class="chat-list-empty">Chat history unavailable</div>';}}
+async function refreshChatList(){
+  const box=document.getElementById('chat-list');
+  try{
+    const r=await fetch('/api/chats',{credentials:'same-origin'});
+    if(!r.ok)throw new Error('list failed');
+    const chats=await r.json();
+    box.innerHTML='';
+    const visible=chats.filter(c=>c.message_count>0);
+    if(!visible.length){box.innerHTML='<div class="chat-list-empty">Your chats will appear here</div>';return;}
+    const pinned=visible.filter(c=>c.is_pinned);
+    const regular=visible.filter(c=>!c.is_pinned);
+    const renderGroup=(label,items)=>{
+      if(!items.length)return;
+      const heading=document.createElement('div');
+      heading.className='chat-group-label';
+      heading.textContent=label;
+      box.appendChild(heading);
+      items.forEach(c=>{
+        const row=document.createElement('div');
+        row.className='conversation-row'+(c.id===activeChatId?' selected':'');
+        const open=document.createElement('button');
+        open.type='button';
+        open.className='conversation-item'+(c.id===activeChatId?' selected':'');
+        open.title=c.title||'New chat';
+        open.textContent=(c.is_pinned?'★ ':'')+(c.title||'New chat');
+        open.addEventListener('click',()=>openChat(c.id));
+        const actions=document.createElement('div');
+        actions.className='conversation-actions';
+        const action=(label,glyph,handler)=>{
+          const button=document.createElement('button');
+          button.type='button';
+          button.className='conversation-action';
+          button.title=label;
+          button.setAttribute('aria-label',label);
+          button.textContent=glyph;
+          button.addEventListener('click',handler);
+          actions.appendChild(button);
+        };
+        action('Rename conversation','✎',()=>renameChat(c));
+        action(c.is_pinned?'Unpin conversation':'Pin conversation',c.is_pinned?'★':'☆',()=>togglePinChat(c));
+        action('Delete conversation','×',()=>deleteChat(c));
+        row.append(open,actions);
+        box.appendChild(row);
+      });
+    };
+    renderGroup('PINNED',pinned);
+    renderGroup('ALL CHATS',regular);
+  }catch(e){box.innerHTML='<div class="chat-list-empty">Chat history unavailable</div>';}
+}
+async function renameChat(chatItem){
+  const next=window.prompt('Rename conversation',chatItem.title||'New chat');
+  if(next===null)return;
+  const title=next.trim();
+  if(!title){document.getElementById('history-status').textContent='Chat title cannot be empty';return;}
+  try{
+    const r=await fetch('/api/chats/'+encodeURIComponent(chatItem.id),{method:'PATCH',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({title})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.detail||'Could not rename conversation');
+    await refreshChatList();
+    document.getElementById('history-status').textContent='Conversation renamed';
+  }catch(e){document.getElementById('history-status').textContent=e.message||'Could not rename conversation';}
+}
+async function togglePinChat(chatItem){
+  try{
+    const r=await fetch('/api/chats/'+encodeURIComponent(chatItem.id),{method:'PATCH',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({is_pinned:!chatItem.is_pinned})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.detail||'Could not update pinned chat');
+    await refreshChatList();
+    document.getElementById('history-status').textContent=data.is_pinned?'Conversation pinned':'Conversation unpinned';
+  }catch(e){document.getElementById('history-status').textContent=e.message||'Could not update pinned chat';}
+}
+async function deleteChat(chatItem){
+  const confirmed=window.confirm('Delete "'+(chatItem.title||'this conversation')+'"? Its messages will be permanently deleted. Saved personal memories will not be deleted.');
+  if(!confirmed)return;
+  try{
+    const r=await fetch('/api/chats/'+encodeURIComponent(chatItem.id),{method:'DELETE',credentials:'same-origin'});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.detail||'Could not delete conversation');
+    if(activeChatId===chatItem.id){activeChatId=null;showWelcome();input.value='';input.style.height='auto';}
+    await refreshChatList();
+    document.getElementById('history-status').textContent='Conversation deleted · Personal memories were kept';
+  }catch(e){document.getElementById('history-status').textContent=e.message||'Could not delete conversation';}
+}
 async function startNewChat(){setOrbState('idle');try{const r=await fetch('/api/chats',{method:'POST',credentials:'same-origin'});if(!r.ok)throw new Error('create chat failed');const data=await r.json();activeChatId=data.id;showWelcome();input.value='';input.style.height='auto';document.getElementById('sidebar').classList.remove('open');await refreshChatList();input.focus();}catch(e){document.getElementById('history-status').textContent='Could not create a new chat · Check AETHER server';}}
 async function openChat(id){activeChatId=id;setOrbState('idle');chat.innerHTML='';document.getElementById('sidebar').classList.remove('open');input.value='';try{const r=await fetch('/api/history?chat_id='+encodeURIComponent(id),{credentials:'same-origin'});if(!r.ok)throw new Error('history failed');const items=await r.json();if(!items.length)chat.insertAdjacentHTML('beforeend',welcomeMarkup);else{items.forEach(x=>bubble(x.role==='user'?'user':'assistant',x.content,x.created));const replies=[...chat.querySelectorAll('.message.assistant')];const latestIsAssistant=items[items.length-1]?.role==='assistant';replies.forEach((el,index)=>addMessageActions(el,latestIsAssistant&&index===replies.length-1));}document.getElementById('history-status').textContent='Conversation restored · Account memory enabled';}catch(e){showWelcome();document.getElementById('history-status').textContent='Chat history could not load';}await refreshChatList();}
 form.addEventListener('submit',async e=>{e.preventDefault();const text=input.value.trim();if(!text)return;if(!activeChatId)await startNewChat();if(!activeChatId)return;hideWelcome();disablePreviousRegenerate();bubble('user',text,new Date());input.value='';input.style.height='auto';send.disabled=true;setOrbState('thinking');const typ=typingBubble();try{const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({content:text,chat_id:activeChatId})});if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}if(!res.ok){let detail='HTTP '+res.status;try{const errData=await res.json();if(errData.detail)detail+=': '+errData.detail;}catch{}throw new Error(detail);}const data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,true);setOrbState('responding');window.setTimeout(()=>{if(document.body.dataset.aetherState==='responding')setOrbState('idle');},1500);await refreshChatList();}catch(err){settleTypingBubble(typ,'AETHER could not reply: '+(err?.message||'Unknown error')+'. Please try again.');setOrbState('offline');}finally{send.disabled=false;input.focus();chat.scrollTop=chat.scrollHeight}});

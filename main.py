@@ -48,6 +48,7 @@ def init_db():
         c.execute("""CREATE TABLE IF NOT EXISTS chats (
             id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT 'New chat',
             created TEXT NOT NULL, updated TEXT NOT NULL)""")
+        c.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE")
         c.execute("""CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS sessions (
@@ -111,6 +112,17 @@ class PersonalitySettings(BaseModel):
     warmth: Literal["warm", "neutral", "friendly"] = "warm"
     humor: Literal["light", "off"] = "light"
     response_length: Literal["balanced", "short", "detailed"] = "balanced"
+
+class ChatUpdate(BaseModel):
+    title: str | None = None
+    is_pinned: bool | None = None
+
+
+def _normalize_chat_title(value: str) -> str:
+    title = " ".join(value.split())
+    if not title:
+        raise ValueError("Chat title cannot be empty")
+    return title[:80].rstrip()
 
 AUTH_COOKIE = "aether_session"
 SESSION_SECONDS = 60 * 60 * 24 * 30
@@ -225,7 +237,7 @@ def home():
 @app.get("/api/chats")
 def list_chats(pid=Depends(current_profile)):
     with conn() as c:
-        rows=c.execute("SELECT chats.id,chats.title,chats.created,chats.updated,(SELECT COUNT(*) FROM messages WHERE messages.chat_id=chats.id AND messages.profile_id=chats.profile_id) AS message_count FROM chats WHERE chats.profile_id=%s ORDER BY chats.updated DESC",(pid,)).fetchall()
+        rows=c.execute("SELECT chats.id,chats.title,chats.created,chats.updated,chats.is_pinned,(SELECT COUNT(*) FROM messages WHERE messages.chat_id=chats.id AND messages.profile_id=chats.profile_id) AS message_count FROM chats WHERE chats.profile_id=%s ORDER BY chats.is_pinned DESC,chats.updated DESC",(pid,)).fetchall()
     return [dict(row) for row in rows]
 
 @app.post("/api/chats")
@@ -234,7 +246,50 @@ def create_chat(pid=Depends(current_profile)):
     now=datetime.now().isoformat(timespec="seconds")
     with conn() as c:
         c.execute("INSERT INTO chats (id,profile_id,title,created,updated) VALUES (%s,%s,%s,%s,%s)",(chat_id,pid,"New chat",now,now))
-    return {"id":chat_id,"title":"New chat","created":now,"updated":now}
+    return {"id":chat_id,"title":"New chat","created":now,"updated":now,"is_pinned":False}
+
+@app.patch("/api/chats/{chat_id}")
+def update_chat(chat_id: str, data: ChatUpdate, pid=Depends(current_profile)):
+    changes = data.dict(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No chat changes supplied")
+    assignments = []
+    values = []
+    if "title" in changes and changes["title"] is not None:
+        try:
+            title = _normalize_chat_title(changes["title"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        assignments.append("title=%s")
+        values.append(title)
+    if "is_pinned" in changes and changes["is_pinned"] is not None:
+        assignments.append("is_pinned=%s")
+        values.append(changes["is_pinned"])
+    if not assignments:
+        raise HTTPException(status_code=400, detail="No valid chat changes supplied")
+    assignments.append("updated=%s")
+    values.extend([datetime.now().isoformat(timespec="seconds"), chat_id, pid])
+    with conn() as c:
+        owned = c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s", (chat_id, pid)).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Chat not found")
+        row = c.execute(
+            f"UPDATE chats SET {', '.join(assignments)} WHERE id=%s AND profile_id=%s RETURNING id,title,is_pinned",
+            tuple(values)
+        ).fetchone()
+    return dict(row)
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_chat(chat_id: str, pid=Depends(current_profile)):
+    with conn() as c:
+        owned = c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s", (chat_id, pid)).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Chat not found")
+        c.execute("DELETE FROM messages WHERE chat_id=%s AND profile_id=%s", (chat_id, pid))
+        c.execute("DELETE FROM chats WHERE id=%s AND profile_id=%s", (chat_id, pid))
+    return {"ok": True}
+
 
 @app.get("/api/history")
 def history(chat_id: str = "", pid=Depends(current_profile)):

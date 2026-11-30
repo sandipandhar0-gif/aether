@@ -1,8 +1,12 @@
 {
-  "version": "0.7.5",
+  "version": "0.7.6",
   "title": "What's new in AETHER",
-  "subtitle": "AETHER now adapts to the way you like to chat.",
+  "subtitle": "Your conversations are easier to organize and manage.",
   "items": [
+    {
+      "title": "Conversation management",
+      "description": "Rename chats, pin important conversations, and delete chats with confirmation. Personal memories remain separate and are never deleted with a conversation."
+    },
     {
       "title": "Personality settings",
       "description": "Choose your conversation style, warmth, humor, and response length. Preferences are saved separately for each profile."
@@ -30,10 +34,6 @@
     {
       "title": "Eclipse experience",
       "description": "A refined dark Eclipse interface across desktop and mobile."
-    },
-    {
-      "title": "Welcome suggestions now work",
-      "description": "Tap any welcome suggestion to start a real chat with AETHER—organize your thoughts, learn something interesting, or brainstorm ideas."
     }
   ]
 }
