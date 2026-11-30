@@ -1,8 +1,12 @@
 {
-  "version": "0.7.4",
+  "version": "0.7.5",
   "title": "What's new in AETHER",
-  "subtitle": "Conversations are easier to follow, one day at a time.",
+  "subtitle": "AETHER now adapts to the way you like to chat.",
   "items": [
+    {
+      "title": "Personality settings",
+      "description": "Choose your conversation style, warmth, humor, and response length. Preferences are saved separately for each profile."
+    },
     {
       "title": "Chat timestamps and day separators",
       "description": "See when each message was sent, with clear Today, Yesterday, and date dividers throughout your conversations."
