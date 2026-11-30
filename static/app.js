@@ -20,6 +20,20 @@ document.getElementById('clear').addEventListener('click',startNewChat);
 document.getElementById('menuBtn').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));
 document.getElementById('homeBtn').addEventListener('click',startNewChat);
 document.querySelectorAll('.suggestion').forEach(btn=>btn.addEventListener('click',()=>{input.value=btn.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'}));
-async function boot(){await refreshChatList();await startNewChat();}
+async function boot(){
+  try{
+    const r=await fetch('/api/chats',{credentials:'same-origin'});
+    if(!r.ok)throw new Error('chat list unavailable');
+    const chats=await r.json();
+    await refreshChatList();
+    // Restore the most recently used conversation after a browser reload.
+    // Prefer a conversation with messages over an unused empty draft.
+    const latest=chats.find(c=>Number(c.message_count)>0)||chats[0];
+    if(latest)await openChat(latest.id);else await startNewChat();
+  }catch(e){
+    showWelcome();
+    document.getElementById('history-status').textContent='Could not restore chats · Check your connection';
+  }
+}
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js').catch(console.warn));
 (async()=>{if(await checkAuth())await boot();else boot();})();
