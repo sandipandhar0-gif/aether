@@ -246,3 +246,13 @@ body[data-aether-state="responding"] .ring-two{animation:eclipse-ring-spin 16s l
   body[data-aether-state="responding"] .bigorb{box-shadow:0 0 28px #e4a45466,inset 0 0 20px #000}
   body[data-aether-state="offline"] .bigorb{opacity:.75}
 }
+
+
+/* Message actions — quiet, compact controls below assistant replies */
+.message.assistant{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.message-content{width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.message-actions{display:flex;align-items:center;gap:7px;padding-top:2px}
+.message-action{border:1px solid rgba(196,139,72,.2);background:rgba(38,29,19,.45);color:#b99b75;border-radius:8px;padding:5px 9px;font-size:10px;line-height:1.2;transition:background .15s,border-color .15s,color .15s}
+.message-action:hover:not(:disabled){background:rgba(112,75,37,.22);border-color:rgba(228,164,84,.48);color:#ead0a8}
+.message-action:disabled{opacity:.55;cursor:wait}
+.message-action.copied{color:#d6c09d;border-color:rgba(214,192,157,.35)}
