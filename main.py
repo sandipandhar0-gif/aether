@@ -7,7 +7,6 @@ from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
 from datetime import datetime
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 
 BASE_DIR = Path(__file__).resolve().parent
 DB = BASE_DIR / "aether.db"
@@ -17,7 +16,6 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
-MEMORY_POOL = ThreadPoolExecutor(max_workers=1)
 app = FastAPI(title="AETHER 0.5")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
