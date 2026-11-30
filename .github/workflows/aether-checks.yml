@@ -47,3 +47,5 @@ jobs:
         run: python aether_auth_isolation_test.py
       - name: Test web search detection
         run: python tests/test_web_search_detection.py
+      - name: Test conversational prompt behavior
+        run: python tests/test_conversation_prompt.py
