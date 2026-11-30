@@ -35,3 +35,54 @@
 }
 /* Keep long conversations responsive without changing their appearance. */
 .message{content-visibility:auto;contain-intrinsic-size:auto 64px}
+
+/* AETHER 2.0 visual refresh — blended orb + calm premium workspace */
+:root{--bg:#06070c;--panel:#0b0c14;--line:rgba(157,133,255,.16);--purple:#a58aff;--cyan:#79dfff}
+body{background-image:radial-gradient(ellipse at 50% 0%,rgba(103,62,194,.20),transparent 38%),radial-gradient(ellipse at 100% 75%,rgba(38,118,159,.10),transparent 30%)}
+.sidebar{background:linear-gradient(180deg,rgba(12,11,19,.96),rgba(8,8,13,.92));border-right-color:rgba(158,137,255,.13)}
+.side-brand{padding-bottom:25px}.brand-orb{width:40px;height:40px}
+.new-chat-btn{padding:12px 14px;border-radius:13px;background:linear-gradient(110deg,rgba(127,90,224,.22),rgba(80,70,130,.10));border-color:rgba(166,140,255,.23)}
+.memory-card{background:linear-gradient(120deg,rgba(27,23,40,.86),rgba(13,14,21,.65));border-color:rgba(145,130,218,.18);padding:12px}
+.topbar{height:66px;border-bottom-color:rgba(158,137,255,.13);background:rgba(7,7,12,.72)}
+.top-title{font-size:13px;letter-spacing:2.4px}.top-pill{font-size:9px;letter-spacing:1.2px}
+.refresh-btn,.menu-btn{width:42px;height:42px;display:grid;place-items:center;padding:0;border-radius:13px;background:rgba(22,20,33,.85);border-color:rgba(158,140,255,.18);margin-left:10px}
+.menu-btn{margin-left:0}
+.chat{padding:34px 26px 24px;gap:20px}
+.welcome{max-width:700px;padding:22px 0 36px}
+.orb-stage{height:220px;width:220px;margin-bottom:12px}
+.bigorb{width:118px;height:118px;box-shadow:0 0 35px #a184ff70,0 0 95px #7b4cf433,inset 0 0 27px #e2d5ff66}
+.ring-one{width:190px;height:190px;border-color:rgba(168,135,255,.22)}
+.ring-two{width:158px;height:158px;border-color:rgba(100,216,255,.18)}
+.p-one{top:23px;right:27px}.p-two{bottom:27px;left:26px}
+.welcome-eyebrow{font-size:10px;letter-spacing:2.6px;margin:18px 0}
+.welcome h1{font-size:clamp(30px,4.6vw,46px);letter-spacing:-1.4px;margin:12px 0}
+.welcome p{font-size:14px;line-height:1.9;margin-bottom:28px}
+.suggestions{max-width:620px;margin:0 auto;gap:10px}
+.suggestion{padding:12px 15px;border-radius:14px;border-color:rgba(151,132,218,.18);background:rgba(20,18,30,.72);font-size:12px}
+.suggestion:hover{border-color:rgba(159,125,255,.55);box-shadow:0 8px 24px rgba(75,49,135,.13)}
+.message{padding:14px 17px;border-radius:18px;line-height:1.7}
+.user{border-bottom-right-radius:7px;background:linear-gradient(145deg,rgba(107,79,181,.30),rgba(44,38,77,.38))}
+.assistant{background:rgba(15,15,24,.9);border-color:rgba(154,139,215,.14);border-bottom-left-radius:7px}
+.composer-wrap{max-width:850px;padding:0 24px 14px}
+.composer{border-radius:21px;border-color:rgba(160,137,244,.24);background:rgba(15,14,23,.94);padding:13px 14px 10px;box-shadow:0 14px 45px rgba(0,0,0,.28),0 0 28px rgba(115,74,210,.07)}
+textarea{font-size:14px;padding:7px 6px}
+.composer-hint{font-size:10px}
+#send{width:38px;height:38px;border-radius:13px;background:linear-gradient(145deg,#aa8bff,#6c51c8)}
+footer{padding-bottom:14px}
+.auth-card{border-color:rgba(166,135,255,.34);background:linear-gradient(150deg,rgba(27,23,47,.98),rgba(9,10,16,.99))}
+@media(max-width:720px){
+ .topbar{height:60px;padding-left:12px;padding-right:12px}
+ .chat{padding:16px 12px 20px}
+ .welcome{padding:8px 0 20px}
+ .orb-stage{height:175px;width:175px}
+ .bigorb{width:96px;height:96px}
+ .ring-one{width:155px;height:155px}.ring-two{width:132px;height:132px}
+ .welcome h1{font-size:31px}
+ .welcome p{font-size:13px;line-height:1.75}
+ .suggestions{display:grid;grid-template-columns:1fr;width:min(100%,430px);gap:8px}
+ .suggestion{text-align:left;min-height:44px;padding:12px 14px}
+ .composer-wrap{padding:0 10px max(10px,env(safe-area-inset-bottom))}
+ .composer{border-radius:18px;padding:10px 11px 8px}
+ .message{max-width:92%;padding:12px 14px}
+ .refresh-btn,.menu-btn{min-width:42px;min-height:42px}
+}
