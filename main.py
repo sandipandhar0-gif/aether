@@ -355,12 +355,12 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
             if isinstance(uri,str) and uri.startswith(("http://","https://")) and uri not in seen:
                 seen.add(uri); sources.append((title or uri,uri))
         if sources:
-            answer += "\\n\\nSources:\\n" + "\\n".join("- "+title+": "+uri for title,uri in sources[:6])
+            answer += "\n\nSources:\n" + "\n".join("- "+title+": "+uri for title,uri in sources[:6])
     return answer.strip()
 
 def _should_search_web(text):
-    explicit=r"\\b(search (the )?(web|internet|online)|look up (online|on the web)|find (online|on the web)|browse|google)\\b"
-    fresh=r"\\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|update)\\b"
+    explicit=r"\b(search (the )?(web|internet|online)|look up (online|on the web)|find (online|on the web)|browse|google)\b"
+    fresh=r"\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|update)\b"
     return bool(re.search(explicit,text,re.I) or re.search(fresh,text,re.I))
 
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False):
@@ -431,7 +431,9 @@ def chat(m: Msg, pid=Depends(current_profile)):
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
     system=("You are AETHER, a thoughtful, capable, natural conversational AI. Talk warmly without pretending to be human. Listen carefully; do not turn every message into advice or a checklist. Be curious, clear, honest, and useful. Use humor when it fits. Do not claim exclusive relationships or emotional dependence. Use remembered context quietly and only when relevant.\n\n"+memory_context)
-    web_search=_should_search_web(user)\n    if web_search: system += "\\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."\n    try: reply=gemini(contents,system_instruction=system,web_search=web_search)
+    web_search=_should_search_web(user)
+    if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+    try: reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
     if not reply.startswith("I couldn't get a response"): MEMORY_POOL.submit(store_memories,user,pid)
