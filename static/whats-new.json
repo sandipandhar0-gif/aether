@@ -1,0 +1,19 @@
+{
+  "version": "0.7.0",
+  "title": "What's new in AETHER",
+  "subtitle": "AETHER just got a little more personal.",
+  "items": [
+    {
+      "title": "A fresh start",
+      "description": "AETHER now opens on its welcome screen instead of jumping straight into your last chat."
+    },
+    {
+      "title": "Conversation continuity",
+      "description": "Your saved conversations remain available from the sidebar."
+    },
+    {
+      "title": "Eclipse experience",
+      "description": "A refined dark Eclipse interface across desktop and mobile."
+    }
+  ]
+}

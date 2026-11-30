@@ -196,3 +196,22 @@ body{background-color:#080807;background-image:radial-gradient(ellipse at 50% 14
 :where(button,input,textarea,a,[tabindex]):focus-visible{outline:2px solid rgba(228,164,84,.88);outline-offset:3px}
 @media(max-width:720px){.sidebar{border-right-color:rgba(214,157,83,.2);background:rgba(11,10,9,.985)}.top-title{font-size:11px;letter-spacing:1.7px}.composer{border-radius:16px}}
 @media(prefers-reduced-motion:reduce){.orb-ring,.bigorb,.brand-orb,.mini-orb{animation:none!important}}
+
+/* What's New release modal */
+.whats-new-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,3,5,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.whats-new-overlay.hidden{display:none}
+.whats-new-card{width:min(520px,100%);max-height:min(86dvh,760px);overflow:auto;padding:28px;border:1px solid rgba(204,143,69,.3);border-radius:26px;background:radial-gradient(ellipse at 50% 0%,rgba(150,82,32,.12),transparent 50%),linear-gradient(155deg,#171411,#0b0a09);box-shadow:0 30px 100px rgba(0,0,0,.55),0 0 45px rgba(169,103,47,.08)}
+.whats-new-kicker{text-align:center;font-size:9px;letter-spacing:3px;color:#bc8951}
+.whats-new-orb{width:58px;height:58px;margin:15px auto 8px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#0a0908 42%,#25170e 59%,#090807 74%);border:1px solid rgba(216,159,86,.42);box-shadow:0 0 28px rgba(190,121,49,.2),inset 0 0 17px #000}
+.whats-new-card h2{text-align:center;margin:6px 0 8px;font-family:'Space Grotesk',sans-serif;font-size:28px;color:#f3e8d8}
+.whats-new-card>p{text-align:center;color:#9b8b78;font-size:13px;margin:0 0 22px}
+.whats-new-items{display:flex;flex-direction:column;gap:12px}
+.whats-new-item{display:flex;gap:12px;padding:12px;border-radius:14px;border:1px solid rgba(199,147,82,.12);background:rgba(25,21,17,.65)}
+.whats-new-mark{color:#dba45f;padding-top:1px}
+.whats-new-copy{display:flex;flex-direction:column;gap:4px}
+.whats-new-copy strong{font-size:13px;color:#e7d7c2}
+.whats-new-copy span{font-size:12px;line-height:1.55;color:#978a79}
+.whats-new-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px}
+.whats-new-footer>span{font-size:10px;color:#786b5c;letter-spacing:1px}
+.whats-new-footer button{border:1px solid rgba(213,159,89,.35);background:linear-gradient(130deg,#b77a3c,#8e592b);color:#fff2df;border-radius:12px;padding:11px 14px;font-size:12px}
+@media(max-width:480px){.whats-new-card{padding:22px 18px;border-radius:22px}.whats-new-card h2{font-size:25px}.whats-new-footer{align-items:stretch;flex-direction:column}.whats-new-footer button{width:100%}}
