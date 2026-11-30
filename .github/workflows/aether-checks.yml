@@ -45,3 +45,5 @@ jobs:
         run: node --check static/app.js
       - name: Test account and memory isolation
         run: python aether_auth_isolation_test.py
+      - name: Test web search detection
+        run: python tests/test_web_search_detection.py
