@@ -16,7 +16,7 @@ def load_search_detector():
 class WebSearchDetectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.detect = load_search_detector()
+        cls.detect = staticmethod(load_search_detector())
 
     def test_explicit_search_requests(self):
         for message in ("search the web for NASA", "look up online new laptop reviews", "Google current Champions League standings", "check online weather"):
