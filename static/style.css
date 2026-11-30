@@ -296,3 +296,18 @@ body[data-aether-state="responding"] .ring-two{animation:eclipse-ring-spin 16s l
 .personality-actions .personality-cancel{background:rgba(40,32,23,.6);color:#c6b69f;border-color:rgba(201,151,88,.18)}
 .personality-actions button:disabled{opacity:.6;cursor:wait}
 @media(max-width:480px){.personality-card{padding:22px 18px}.personality-actions{display:grid;grid-template-columns:1fr 1fr}.personality-actions button{padding:12px 8px}}
+
+
+/* Conversation management */
+.chat-group-label{padding:12px 10px 5px;color:#625d74;font-size:9px;font-weight:700;letter-spacing:1.5px}
+.conversation-row{display:flex;align-items:center;gap:3px;min-width:0;border:1px solid transparent;border-radius:10px;padding:0 3px 0 0;transition:background .15s,border-color .15s}
+.conversation-row:hover{background:rgba(40,34,57,.55)}
+.conversation-row.selected{border-color:rgba(159,130,255,.15);background:rgba(117,83,196,.12)}
+.conversation-item{flex:1;min-width:0;width:auto;padding:10px 8px;border:0}
+.conversation-item:hover,.conversation-item.selected{background:transparent;border-color:transparent}
+.conversation-actions{display:flex;align-items:center;gap:1px;flex-shrink:0}
+.conversation-action{width:27px;height:30px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:#817b96;font-size:14px;line-height:1;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.conversation-action:hover{background:rgba(154,119,255,.14);border-color:rgba(154,119,255,.2);color:#e1d8ff}
+.conversation-action:last-child:hover{background:rgba(255,100,130,.12);border-color:rgba(255,100,130,.18);color:#ff9bad}
+.conversation-action:focus-visible,.conversation-item:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+@media(max-width:720px){.conversation-action{width:30px;height:34px;font-size:15px}.conversation-actions{gap:2px}}
