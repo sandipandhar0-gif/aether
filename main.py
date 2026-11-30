@@ -382,8 +382,10 @@ def _aether_personality_prompt():
     )
 
 def _should_search_web(text):
-    explicit=r"\b(search (the )?(web|internet|online)|look up (online|on the web)|find (online|on the web)|browse|google)\b"
-    fresh=r"\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|update)\b"
+    # Explicit online requests always opt into search. Freshness-sensitive terms
+    # trigger grounding automatically, while ordinary conversation stays offline.
+    explicit=r"\\b(search (the )?(web|internet|online)|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\\b"
+    fresh=r"\\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|currently|current events)\\b"
     return bool(re.search(explicit,text,re.I) or re.search(fresh,text,re.I))
 
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False):
@@ -402,7 +404,8 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                 # If Google Search grounding isn't available for this model/API, retry this request without search.
                 if web_search and exc.code in (400,404):
                     try:
-                        return _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
+                        plain_answer=_request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
+                        return plain_answer+"\\n\\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
                     except Exception as plain_exc:
                         last_error=f"Web search unavailable; plain Gemini retry failed: {str(plain_exc)[:250]}"
                         break
