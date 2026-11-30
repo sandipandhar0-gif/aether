@@ -162,3 +162,12 @@ body{background-color:#05050a;background-image:radial-gradient(ellipse at 50% 40
 .composer-wrap{max-width:900px;padding:0 24px 17px}.composer{border-radius:23px;padding:14px 16px 10px;border-color:rgba(176,151,255,.32);background:rgba(15,14,23,.97);box-shadow:0 18px 50px rgba(0,0,0,.35),0 0 35px rgba(111,75,205,.11)}textarea{font-size:15px;padding:9px 6px}.composer-hint{font-size:10px;color:#817a99}#send{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#b39aff,#7657d5);box-shadow:0 0 24px #9672ff55}
 @media(max-width:720px){.sidebar{width:285px;padding:25px 17px}.topbar{height:62px;padding:0 12px}.chat{padding:10px 10px 16px}.welcome{padding:14px 8px 24px;border-radius:24px}.orb-stage{height:218px;width:218px;margin-bottom:5px}.bigorb{width:115px;height:115px}.ring-one{width:194px;height:194px}.ring-two{width:163px;height:163px}.p-one{top:25px;right:30px}.p-two{bottom:28px;left:30px}.welcome-eyebrow{margin:15px 0}.welcome h1{font-size:34px;letter-spacing:-1.2px}.welcome p{font-size:13.5px;line-height:1.8;margin-bottom:22px}.suggestions{display:grid;grid-template-columns:1fr;width:min(100%,440px);gap:9px}.suggestion{text-align:left;padding:13px 15px;min-height:48px;border-radius:15px}.composer-wrap{padding:0 10px max(10px,env(safe-area-inset-bottom))}.composer{border-radius:20px;padding:11px 12px 9px}.message{max-width:93%;padding:13px 15px;font-size:13.5px}}
 @media(prefers-reduced-motion:reduce){.brand-orb,.mini-orb,.bigorb,.orb-ring{animation:none!important}}
+
+/* AETHER top bar redesign — compact brand + live status */
+.top-title{gap:11px;letter-spacing:0;}
+.top-brand-stack{display:flex;flex-direction:column;gap:3px;line-height:1.05;}
+.top-brand-name{font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:700;letter-spacing:3.3px;color:#eee9ff;}
+.top-brand-status{display:flex;align-items:center;gap:6px;font-family:'DM Sans',sans-serif;font-size:9px;letter-spacing:1.6px;color:#968ba9;}
+.top-online-dot{width:5px;height:5px;border-radius:50%;background:#67d8b4;box-shadow:0 0 8px #67d8b477;}
+.top-title .mini-orb{width:18px;height:18px;}
+@media(max-width:720px){.top-brand-name{font-size:13px;letter-spacing:3px}.top-brand-status{font-size:8px;letter-spacing:1.4px}.top-title{gap:9px}}
