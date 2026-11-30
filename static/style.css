@@ -86,3 +86,21 @@ footer{padding-bottom:14px}
  .message{max-width:92%;padding:12px 14px}
  .refresh-btn,.menu-btn{min-width:42px;min-height:42px}
 }
+
+/* AETHER 2.0 UI refresh — Living Orb + Minimal chat + expressive orb states */
+:root{--bg:#06060b;--panel:#0b0b13;--line:rgba(169,145,255,.13);--purple:#a68aff;--cyan:#78dcff}
+body{background-image:radial-gradient(ellipse at 50% -5%,rgba(110,67,206,.22),transparent 43%),radial-gradient(ellipse at 90% 75%,rgba(40,120,150,.08),transparent 35%)}
+.sidebar{background:rgba(8,8,13,.88);border-right-color:rgba(166,140,255,.12)}
+.side-brand{padding-bottom:25px}.brand-orb{animation:brandBreath 5s ease-in-out infinite}
+.new-chat-btn{border-radius:13px;padding:12px 14px;background:linear-gradient(120deg,rgba(132,99,255,.2),rgba(48,38,86,.1));box-shadow:inset 0 1px rgba(255,255,255,.04)}
+.conversation-item{padding:11px 12px;border-radius:11px}.conversation-item.selected{background:linear-gradient(100deg,rgba(134,98,255,.17),rgba(55,44,90,.07));border-color:rgba(159,130,255,.19)}
+.topbar{height:64px;background:rgba(7,7,12,.66);border-bottom-color:rgba(165,140,255,.11)}.top-title{letter-spacing:2.4px}.mini-orb{animation:brandBreath 5s ease-in-out infinite}
+.welcome{padding:24px 0 38px}.orb-stage{margin-bottom:12px}.bigorb{animation:float 6s ease-in-out infinite,glow 4.8s ease-in-out infinite}.orb-ring{animation:ringDrift 16s linear infinite}.ring-two{animation-direction:reverse}.welcome-eyebrow{color:#a194c7}.welcome h1{letter-spacing:-1.5px}.welcome p{font-size:13.5px}.suggestion{border-color:rgba(161,140,230,.16);background:rgba(17,15,25,.68);border-radius:14px;padding:11px 14px}.suggestion:hover{box-shadow:0 5px 22px rgba(98,68,185,.14)}
+.message{border-radius:18px;padding:14px 17px;line-height:1.72}.user{background:linear-gradient(135deg,rgba(112,81,190,.24),rgba(47,39,76,.28));border-color:rgba(161,132,255,.19);border-bottom-right-radius:6px}.assistant{background:rgba(14,14,22,.82);border-color:rgba(158,140,213,.1);border-bottom-left-radius:6px}
+.composer{border-radius:20px;background:rgba(13,12,21,.92);border-color:rgba(160,133,239,.22);box-shadow:0 15px 45px rgba(0,0,0,.28),0 0 28px rgba(119,80,214,.06)}#send{border-radius:12px;background:linear-gradient(145deg,#a487ff,#7659d7)}
+.main:has(.typing) .mini-orb{animation:thinking 1.15s ease-in-out infinite;box-shadow:0 0 16px #b29affaa,0 0 35px #7c54ed77}
+.main:has(.typing) .top-title{color:#eee8ff}
+@keyframes brandBreath{0%,100%{filter:brightness(.95);box-shadow:0 0 20px #8260fa40,inset 0 0 12px #c4a9ff35}50%{filter:brightness(1.12);box-shadow:0 0 27px #8260fa66,inset 0 0 15px #c4a9ff55}}
+@keyframes ringDrift{to{transform:rotate(336deg)}}@keyframes thinking{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.22);filter:brightness(1.35)}}
+@media(max-width:720px){.topbar{height:58px}.chat{padding-top:12px}.welcome{padding-top:7px}.welcome h1{font-size:29px}.welcome p{font-size:13px}.orb-stage{margin-bottom:3px}.message{padding:12px 14px}.composer{border-radius:18px}}
+@media(prefers-reduced-motion:reduce){.brand-orb,.mini-orb,.bigorb,.orb-ring{animation:none!important}}
