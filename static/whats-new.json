@@ -1,8 +1,12 @@
 {
-  "version": "0.7.3",
+  "version": "0.7.4",
   "title": "What's new in AETHER",
-  "subtitle": "AETHER's response state feels more alive and clear.",
+  "subtitle": "Conversations are easier to follow, one day at a time.",
   "items": [
+    {
+      "title": "Chat timestamps and day separators",
+      "description": "See when each message was sent, with clear Today, Yesterday, and date dividers throughout your conversations."
+    },
     {
       "title": "A clearer typing indicator",
       "description": "AETHER now shows an animated three-dot indicator while thinking, with accessible status text and reduced-motion support."
