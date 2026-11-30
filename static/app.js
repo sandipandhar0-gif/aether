@@ -20,6 +20,33 @@ async function authRequest(mode){const username=document.getElementById('auth-us
 document.getElementById('auth-login').addEventListener('click',()=>authRequest('login'));
 document.getElementById('auth-register').addEventListener('click',()=>authRequest('register'));
 document.getElementById('accountBtn').addEventListener('click',()=>document.getElementById('auth-overlay').classList.remove('hidden'));
+const personalityOverlay=document.getElementById('personality-overlay');
+const personalityFields={tone:'personality-tone',warmth:'personality-warmth',humor:'personality-humor',response_length:'personality-length'};
+function setPersonalityStatus(message,isError=false){const el=document.getElementById('personality-status');el.textContent=message;el.classList.toggle('error',isError);}
+async function loadPersonalitySettings(){
+  try{
+    const response=await fetch('/api/personality',{credentials:'same-origin'});
+    if(!response.ok)throw new Error('Could not load preferences');
+    const settings=await response.json();
+    Object.entries(personalityFields).forEach(([key,id])=>{const field=document.getElementById(id);if(field&&settings[key])field.value=settings[key];});
+    return true;
+  }catch(error){setPersonalityStatus('Could not load settings. Try again when connected.',true);return false;}
+}
+document.getElementById('settingsBtn').addEventListener('click',async()=>{personalityOverlay.classList.remove('hidden');setPersonalityStatus('Loading your preferences…');if(await loadPersonalitySettings())setPersonalityStatus('Changes apply to your next reply.');});
+document.getElementById('personality-cancel').addEventListener('click',()=>personalityOverlay.classList.add('hidden'));
+personalityOverlay.addEventListener('click',event=>{if(event.target===personalityOverlay)personalityOverlay.classList.add('hidden');});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!personalityOverlay.classList.contains('hidden'))personalityOverlay.classList.add('hidden');});
+document.getElementById('personality-save').addEventListener('click',async()=>{
+  const button=document.getElementById('personality-save');button.disabled=true;setPersonalityStatus('Saving preferences…');
+  const settings=Object.fromEntries(Object.entries(personalityFields).map(([key,id])=>[key,document.getElementById(id).value]));
+  try{
+    const response=await fetch('/api/personality',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(settings)});
+    const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not save preferences');
+    setPersonalityStatus('Saved. AETHER will use these preferences in your next reply.');
+  }catch(error){setPersonalityStatus(error.message||'Could not save preferences. Try again.',true);}
+  finally{button.disabled=false;}
+});
+
 document.getElementById('auth-guest').addEventListener('click',()=>{document.getElementById('auth-overlay').classList.add('hidden');boot();});
 async function checkAuth(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return false;currentUser=await r.json();document.getElementById('auth-overlay').classList.add('hidden');return true;}catch{return false;}}
 async function refreshChatList(){const box=document.getElementById('chat-list');try{const r=await fetch('/api/chats',{credentials:'same-origin'});if(!r.ok)throw new Error('list failed');const chats=await r.json();box.innerHTML='';const visible=chats.filter(c=>c.message_count>0);if(!visible.length){box.innerHTML='<div class="chat-list-empty">Your chats will appear here</div>';return;}visible.forEach(c=>{const b=document.createElement('button');b.className='conversation-item'+(c.id===activeChatId?' selected':'');b.title=c.title;b.textContent=c.title||'New chat';b.addEventListener('click',()=>openChat(c.id));box.appendChild(b);});}catch(e){box.innerHTML='<div class="chat-list-empty">Chat history unavailable</div>';}}
@@ -34,6 +61,7 @@ document.getElementById('homeBtn').addEventListener('click',startNewChat);
 chat.addEventListener('click',e=>{const action=e.target.closest('[data-action]');if(action&&chat.contains(action)){const message=action.closest('.message');if(action.dataset.action==='copy'){copyReply(action,message);return;}if(action.dataset.action==='regenerate'){regenerateReply(action,message);return;}}const btn=e.target.closest('.suggestion');if(!btn||!chat.contains(btn))return;const prompt=btn.dataset.prompt;if(!prompt)return;input.value=prompt;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px';form.requestSubmit();});
 async function boot(){
   activeChatId=null;
+  await loadPersonalitySettings();
   await showWhatsNewIfNeeded();
   showWelcome();
   try{
