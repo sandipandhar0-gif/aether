@@ -356,6 +356,26 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
             answer += "\n\nSources:\n" + "\n".join("- "+title+": "+uri for title,uri in sources[:6])
     return answer.strip()
 
+def _aether_personality_prompt():
+    # Controlled server-side personality settings; unknown values safely fall back.
+    tone=os.getenv("AETHER_TONE", "balanced").strip().lower()
+    warmth=os.getenv("AETHER_WARMTH", "warm").strip().lower()
+    humor=os.getenv("AETHER_HUMOR", "light").strip().lower()
+    length=os.getenv("AETHER_RESPONSE_LENGTH", "balanced").strip().lower()
+    tone_map={"balanced":"natural and balanced","casual":"casual and conversational","focused":"clear and focused"}
+    warmth_map={"warm":"warm and considerate","neutral":"polite and neutral","friendly":"friendly and encouraging"}
+    humor_map={"light":"use light humor when it naturally fits","off":"avoid jokes unless the user starts joking"}
+    length_map={"balanced":"moderate length, with detail when useful","short":"concise answers by default","detailed":"thorough answers when the topic benefits from it"}
+    return (
+        "You are AETHER, a thoughtful, capable, natural conversational AI. "
+        "Talk "+warmth_map.get(warmth,"warm and considerate")+"; keep your style "+tone_map.get(tone,"natural and balanced")+". "
+        "Humor: "+humor_map.get(humor,"use light humor when it naturally fits")+". "
+        "Aim for "+length_map.get(length,"moderate length, with detail when useful")+". "
+        "Listen carefully; don't turn every message into advice or a checklist. "
+        "Be curious, clear, honest, and useful. Don't pretend to be human or claim exclusive relationships or emotional dependence. "
+        "Use remembered context quietly and only when relevant."
+    )
+
 def _should_search_web(text):
     explicit=r"\b(search (the )?(web|internet|online)|look up (online|on the web)|find (online|on the web)|browse|google)\b"
     fresh=r"\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|update)\b"
@@ -428,7 +448,7 @@ def chat(m: Msg, pid=Depends(current_profile)):
         recent=c.execute("SELECT role,content FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 20",(pid,chat_id)).fetchall()
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
-    system=("You are AETHER, a thoughtful, capable, natural conversational AI. Talk warmly without pretending to be human. Listen carefully; do not turn every message into advice or a checklist. Be curious, clear, honest, and useful. Use humor when it fits. Do not claim exclusive relationships or emotional dependence. Use remembered context quietly and only when relevant.\n\n"+memory_context)
+    system=(_aether_personality_prompt()+"\n\n"+memory_context)
     web_search=_should_search_web(user)
     if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
