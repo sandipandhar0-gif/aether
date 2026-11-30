@@ -436,5 +436,11 @@ def chat(m: Msg, pid=Depends(current_profile)):
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
-    if not reply.startswith("I couldn't get a response"): MEMORY_POOL.submit(store_memories,user,pid)
+    # Persist broad memory extraction before returning the response. A detached
+    # executor task could be lost when a free instance sleeps or restarts.
+    if not reply.startswith("I couldn't get a response"):
+        try:
+            store_memories(user,pid)
+        except Exception as exc:
+            print("Memory extraction failed:",str(exc)[:200])
     return {"reply":reply,"recalled":recalled}
