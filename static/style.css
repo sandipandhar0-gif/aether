@@ -256,3 +256,16 @@ body[data-aether-state="responding"] .ring-two{animation:eclipse-ring-spin 16s l
 .message-action:hover:not(:disabled){background:rgba(112,75,37,.22);border-color:rgba(228,164,84,.48);color:#ead0a8}
 .message-action:disabled{opacity:.55;cursor:wait}
 .message-action.copied{color:#d6c09d;border-color:rgba(214,192,157,.35)}
+
+
+/* AETHER typing indicator — animated, accessible, and aligned with Eclipse thinking state */
+.message.typing{min-width:190px;padding:13px 16px}
+.message.typing .message-content{display:flex;align-items:center;gap:10px;width:auto;min-height:22px;color:#d4c4a8;font-style:normal}
+.typing-label{font-size:12px;letter-spacing:.15px}
+.typing-dots{display:inline-flex;align-items:center;gap:4px;height:14px}
+.typing-dot{width:5px;height:5px;border-radius:50%;background:#e4a454;box-shadow:0 0 8px rgba(228,164,84,.42);animation:aether-typing-bounce 1.05s ease-in-out infinite}
+.typing-dot:nth-child(2){animation-delay:.14s}
+.typing-dot:nth-child(3){animation-delay:.28s}
+@keyframes aether-typing-bounce{0%,60%,100%{transform:translateY(0);opacity:.48}30%{transform:translateY(-4px);opacity:1}}
+@media(max-width:720px){.message.typing{min-width:174px;padding:12px 14px}.typing-label{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.typing-dot{animation:none!important;opacity:1}.typing-dot:nth-child(2){opacity:.72}.typing-dot:nth-child(3){opacity:.48}}
