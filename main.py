@@ -7,7 +7,6 @@ from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
 from datetime import datetime
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 
 BASE_DIR = Path(__file__).resolve().parent
 DB = BASE_DIR / "aether.db"
@@ -17,7 +16,6 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
-MEMORY_POOL = ThreadPoolExecutor(max_workers=1)
 app = FastAPI(title="AETHER 0.5")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -436,5 +434,11 @@ def chat(m: Msg, pid=Depends(current_profile)):
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
-    if not reply.startswith("I couldn't get a response"): MEMORY_POOL.submit(store_memories,user,pid)
+    # Persist broad memory extraction before returning the response. A detached
+    # executor task could be lost when a free instance sleeps or restarts.
+    if not reply.startswith("I couldn't get a response"):
+        try:
+            store_memories(user,pid)
+        except Exception as exc:
+            print("Memory extraction failed:",str(exc)[:200])
     return {"reply":reply,"recalled":recalled}

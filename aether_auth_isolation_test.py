@@ -22,6 +22,10 @@ try:
  assert "TEST PRIVATE A" not in cb.get("/api/history",params={"chat_id":chat}).text
  assert "TEST MEMORY A" in ca.get("/api/memories").text
  assert "TEST MEMORY A" not in cb.get("/api/memories").text
+ # Explicit preference memory must survive a new chat and remain account-scoped.
+ main.save_explicit_memories("My favorite sport is football", "user-"+ra.json()["id"])
+ assert any("favorite sport: football" in item for item in main.recall("what is my favorite sport?", "user-"+ra.json()["id"]))
+ assert not any("favorite sport: football" in item for item in main.recall("what is my favorite sport?", "user-"+rb.json()["id"]))
  assert cb.get("/api/history",params={"chat_id":chat}).json()==[]
  assert ca.post("/api/auth/logout").status_code==200
  assert ca.get("/api/auth/me").status_code==401
