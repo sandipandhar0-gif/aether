@@ -24,12 +24,12 @@ class WebSearchDetectionTests(unittest.TestCase):
                 self.assertTrue(self.detect(message))
 
     def test_fresh_information_triggers_search(self):
-        for message in ("latest football news", "what is the score today", "current price of gold", "who won yesterday", "weather this week", "trending games currently"):
+        for message in ("latest football news", "what is the score today", "current price of gold", "who won yesterday", "weather this week", "trending games currently", "what happened today", "what's happening today"):
             with self.subTest(message=message):
                 self.assertTrue(self.detect(message))
 
     def test_regular_conversation_does_not_trigger_search(self):
-        for message in ("I am tired today", "tell me a joke", "what is photosynthesis", "I like football", "help me plan my study"):
+        for message in ("I am tired today", "tell me a joke", "what is photosynthesis", "I like football", "help me plan my study", "today was a long day"):
             with self.subTest(message=message):
                 self.assertFalse(self.detect(message))
 
