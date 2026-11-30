@@ -1,8 +1,12 @@
 {
-  "version": "0.7.6",
+  "version": "0.7.7",
   "title": "What's new in AETHER",
-  "subtitle": "Your conversations are easier to organize and manage.",
+  "subtitle": "AETHER's Eclipse orb now reacts to the tone of your conversation.",
   "items": [
+    {
+      "title": "Emotional Orb",
+      "description": "The Eclipse orb shifts its glow for excited, supportive, curious, focused, and calm conversation moods. Mood detection runs locally in your browser; no extra data is sent or stored."
+    },
     {
       "title": "Conversation management",
       "description": "Rename chats, pin important conversations, and delete chats with confirmation. Personal memories remain separate and are never deleted with a conversation."
