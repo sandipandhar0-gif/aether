@@ -27,6 +27,15 @@ try:
  assert any("favorite sport: football" in item for item in main.recall("what is my favorite sport?", "user-"+ra.json()["id"]))
  assert not any("favorite sport: football" in item for item in main.recall("what is my favorite sport?", "user-"+rb.json()["id"]))
  assert cb.get("/api/history",params={"chat_id":chat}).json()==[]
+ # Chat management stays profile-scoped and deleting a chat never deletes saved memories.
+ renamed=ca.patch(f"/api/chats/{chat}",json={"title":"  Private   project  ","is_pinned":True})
+ assert renamed.status_code==200 and renamed.json()["title"]=="Private project" and renamed.json()["is_pinned"] is True
+ assert cb.patch(f"/api/chats/{chat}",json={"title":"Not yours"}).status_code==404
+ assert cb.delete(f"/api/chats/{chat}").status_code==404
+ assert any(item["id"]==chat and item["is_pinned"] for item in ca.get("/api/chats").json())
+ assert ca.delete(f"/api/chats/{chat}").status_code==200
+ assert ca.get("/api/history",params={"chat_id":chat}).json()==[]
+ assert "TEST MEMORY A" in ca.get("/api/memories").text
  assert ca.post("/api/auth/logout").status_code==200
  assert ca.get("/api/auth/me").status_code==401
  print("PASS: register/login sessions, account chat/memory isolation, cross-account chat blocked, logout invalidates session")
