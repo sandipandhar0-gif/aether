@@ -215,3 +215,34 @@ body{background-color:#080807;background-image:radial-gradient(ellipse at 50% 14
 .whats-new-footer>span{font-size:10px;color:#786b5c;letter-spacing:1px}
 .whats-new-footer button{border:1px solid rgba(213,159,89,.35);background:linear-gradient(130deg,#b77a3c,#8e592b);color:#fff2df;border-radius:12px;padding:11px 14px;font-size:12px}
 @media(max-width:480px){.whats-new-card{padding:22px 18px;border-radius:22px}.whats-new-card h2{font-size:25px}.whats-new-footer{align-items:stretch;flex-direction:column}.whats-new-footer button{width:100%}}
+
+
+/* ECLIPSE ORB STATES — activity feedback for welcome and conversation orbs */
+body[data-aether-state="idle"] .bigorb{animation:float 5s ease-in-out infinite,glow 4s ease-in-out infinite}
+body[data-aether-state="thinking"] .bigorb{animation:eclipse-orb-think 1.05s ease-in-out infinite}
+body[data-aether-state="responding"] .bigorb{animation:eclipse-orb-respond 1.8s ease-in-out infinite}
+body[data-aether-state="offline"] .bigorb{animation:eclipse-orb-offline 2.2s ease-in-out infinite}
+body[data-aether-state="thinking"] .mini-orb,
+body[data-aether-state="thinking"] .brand-orb{animation:eclipse-mini-think 1.05s ease-in-out infinite}
+body[data-aether-state="responding"] .mini-orb,
+body[data-aether-state="responding"] .brand-orb{animation:eclipse-mini-respond 1.8s ease-in-out infinite}
+body[data-aether-state="offline"] .mini-orb,
+body[data-aether-state="offline"] .brand-orb{animation:eclipse-mini-offline 2.2s ease-in-out infinite}
+body[data-aether-state="thinking"] .ring-one{animation:eclipse-ring-spin 5s linear infinite}
+body[data-aether-state="thinking"] .ring-two{animation:eclipse-ring-spin 7s linear infinite reverse}
+body[data-aether-state="responding"] .ring-one{animation:eclipse-ring-spin 12s linear infinite}
+body[data-aether-state="responding"] .ring-two{animation:eclipse-ring-spin 16s linear infinite reverse}
+@keyframes eclipse-orb-think{0%,100%{transform:scale(.97);box-shadow:0 0 22px #c17a3440,inset 0 0 20px #000}50%{transform:scale(1.07);box-shadow:0 0 38px #d99a4c88,0 0 82px #a95f2844,inset 0 0 24px #000}}
+@keyframes eclipse-orb-respond{0%,100%{transform:scale(1);box-shadow:0 0 25px #c17a3444,inset 0 0 20px #000}50%{transform:scale(1.035);box-shadow:0 0 42px #e4a45477,0 0 95px #a95f2833,inset 0 0 24px #000}}
+@keyframes eclipse-orb-offline{0%,100%{opacity:1;box-shadow:0 0 14px #9b673733,inset 0 0 20px #000}50%{opacity:.72;box-shadow:0 0 24px #9b673755,inset 0 0 20px #000}}
+@keyframes eclipse-mini-think{0%,100%{transform:scale(.94);box-shadow:0 0 10px #c17a3444}50%{transform:scale(1.16);box-shadow:0 0 24px #e4a454aa}}
+@keyframes eclipse-mini-respond{0%,100%{transform:scale(1);box-shadow:0 0 12px #c17a3455}50%{transform:scale(1.1);box-shadow:0 0 20px #e4a45488}}
+@keyframes eclipse-mini-offline{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes eclipse-ring-spin{from{rotate:0deg}to{rotate:360deg}}
+@media(prefers-reduced-motion:reduce){
+  body[data-aether-state] .bigorb,body[data-aether-state] .mini-orb,body[data-aether-state] .brand-orb,
+  body[data-aether-state] .ring-one,body[data-aether-state] .ring-two{animation:none!important}
+  body[data-aether-state="thinking"] .bigorb{box-shadow:0 0 32px #d99a4c77,inset 0 0 20px #000}
+  body[data-aether-state="responding"] .bigorb{box-shadow:0 0 28px #e4a45466,inset 0 0 20px #000}
+  body[data-aether-state="offline"] .bigorb{opacity:.75}
+}
