@@ -1,0 +1,34 @@
+/* AETHER COSMOS theme layer — safe override only; original style.css remains untouched */
+:root{--cosmos-ink:#080811;--cosmos-panel:#11101c;--cosmos-violet:#b49aff;--cosmos-blue:#79e3ff;--cosmos-border:rgba(178,151,255,.22)}
+html,body{background-color:var(--cosmos-ink);color:#f2efff}
+body{background-image:radial-gradient(ellipse at 50% 0%,rgba(116,77,211,.24),transparent 44%),radial-gradient(ellipse at 100% 78%,rgba(40,142,181,.13),transparent 38%),radial-gradient(ellipse at 0% 100%,rgba(86,49,151,.13),transparent 36%)}
+button{color:inherit}
+.shell{background:linear-gradient(120deg,rgba(5,5,10,.16),transparent 32%)}
+.sidebar{background:linear-gradient(180deg,rgba(13,11,22,.98),rgba(6,7,12,.98));border-right:1px solid var(--cosmos-border)}
+.brand-orb,.mini-orb{background:radial-gradient(circle at 28% 22%,#fff 0,#ded4ff 9%,#b49aff 21%,#6548c5 48%,#17142e 78%);box-shadow:0 0 23px rgba(161,127,255,.5),inset 0 0 13px rgba(222,211,255,.28)}
+.brand-name{color:#f5f0ff}.brand-tag,.sidebar-note{color:#85809d}
+.new-chat-btn{color:#e9e1ff;background:linear-gradient(110deg,rgba(129,93,227,.24),rgba(50,40,88,.14));border-color:var(--cosmos-border)}
+.side-label{color:#8f83b0}.conversation-item{color:#b5aec9}.conversation-item:hover,.conversation-item.selected{color:#eee7ff;background:rgba(121,87,213,.16);border-color:rgba(179,154,255,.25)}
+.memory-card{background:rgba(25,22,37,.88);border-color:rgba(169,147,239,.2)}.memory-card strong{color:#e6ddff}.memory-card small{color:#9991b1}
+.topbar{background:rgba(7,7,13,.82);border-bottom-color:var(--cosmos-border)}
+.top-title{color:#e9e1ff}.top-pill{color:#b7a4ee;border-color:var(--cosmos-border);background:rgba(98,72,169,.1)}
+.refresh-btn,.menu-btn{background:rgba(22,19,34,.9);color:#c8b8ff;border-color:var(--cosmos-border)}
+.chat{scrollbar-color:#514076 transparent}
+.welcome{background:radial-gradient(ellipse at 50% 0,rgba(105,72,197,.14),transparent 62%);border-radius:28px}
+.orb-stage{filter:drop-shadow(0 0 14px rgba(143,108,255,.14))}
+.bigorb{background:radial-gradient(circle at 28% 22%,#fff 0,#e2d8ff 6%,#bca2ff 16%,#8c67ed 31%,#4a3193 52%,#22183e 73%,#080810 100%);box-shadow:0 0 42px rgba(169,139,255,.65),0 0 105px rgba(117,74,225,.24),inset 0 0 28px rgba(238,229,255,.44)}
+.orb-ring{border-color:rgba(181,155,255,.28);box-shadow:0 0 22px rgba(131,98,238,.07)}.ring-two{border-color:rgba(116,225,255,.25)}
+.orb-particle{background:#d1baff;box-shadow:0 0 12px #c3a5ff}.p-two{background:var(--cosmos-blue);box-shadow:0 0 12px var(--cosmos-blue)}
+.welcome-eyebrow{color:#b4a5d9}.tiny-dot{background:#8ce9d1;box-shadow:0 0 10px #8ce9d177}
+.welcome h1{color:#f1edff}.welcome h1 span{background:linear-gradient(100deg,#d8caff,#a88aff,#84e7ff);background-clip:text;-webkit-background-clip:text;color:transparent}
+.welcome p{color:#a39bb8}
+.suggestion{background:rgba(20,18,30,.86);border-color:rgba(176,151,244,.22);color:#c1aaff}.suggestion span{color:#e2d9f5}.suggestion:hover{background:rgba(43,33,70,.82);border-color:rgba(181,155,255,.5);box-shadow:0 7px 22px rgba(82,57,154,.16)}
+.user{background:linear-gradient(140deg,rgba(120,87,201,.34),rgba(45,37,77,.4));border-color:rgba(178,151,255,.25);color:#f1eaff}
+.assistant{background:rgba(17,16,26,.94);border-color:rgba(172,151,227,.18);color:#f2efff}
+.composer{background:rgba(13,12,21,.96);border-color:rgba(178,151,255,.3);box-shadow:0 15px 42px rgba(0,0,0,.3),0 0 26px rgba(112,75,213,.1)}
+textarea{color:#f0ebff}textarea::placeholder{color:#88829e}.composer-hint{color:#89839f}
+#send{background:linear-gradient(140deg,#b9a0ff,#7657d4);color:#fff;box-shadow:0 0 22px rgba(169,133,255,.38)}
+footer{color:#77718d}
+.auth-overlay{background:rgba(4,4,11,.9)}.auth-card{background:linear-gradient(150deg,#1b1730,#0b0b14);border-color:rgba(179,151,255,.32)}.auth-card h2{color:#f5f0ff}.auth-card p,.auth-msg{color:#aaa3c4}.auth-card input{color:#fff;background:rgba(255,255,255,.06);border-color:rgba(178,151,255,.18)}.auth-actions button{background:rgba(127,87,222,.22);color:#f4efff;border-color:rgba(178,151,255,.3)}.guest-btn{background:rgba(20,18,29,.9);color:#d6caff;border-color:rgba(178,151,255,.22)}
+@media(max-width:720px){.sidebar{background:#0b0a13;border-right-color:var(--cosmos-border)}.welcome{background:radial-gradient(ellipse at 50% 0,rgba(105,72,197,.12),transparent 64%)}.suggestions{grid-template-columns:1fr}.suggestion{text-align:left;min-height:44px}.composer{background:rgba(13,12,21,.98)}.message{max-width:93%}}
+@media(prefers-reduced-motion:reduce){.orb-ring,.bigorb,.brand-orb,.mini-orb{animation:none!important}}
