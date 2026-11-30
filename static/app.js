@@ -19,7 +19,7 @@ input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventD
 document.getElementById('clear').addEventListener('click',startNewChat);
 document.getElementById('menuBtn').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));
 document.getElementById('homeBtn').addEventListener('click',startNewChat);
-document.querySelectorAll('.suggestion').forEach(btn=>btn.addEventListener('click',()=>{input.value=btn.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'}));
+document.querySelectorAll('.suggestion').forEach(btn=>btn.addEventListener('click',()=>{const prompt=btn.dataset.prompt;if(!prompt)return;input.value=prompt;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px';form.requestSubmit();}));
 async function boot(){
   activeChatId=null;
   await showWhatsNewIfNeeded();
