@@ -104,3 +104,35 @@ body{background-image:radial-gradient(ellipse at 50% -5%,rgba(110,67,206,.22),tr
 @keyframes ringDrift{to{transform:rotate(336deg)}}@keyframes thinking{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.22);filter:brightness(1.35)}}
 @media(max-width:720px){.topbar{height:58px}.chat{padding-top:12px}.welcome{padding-top:7px}.welcome h1{font-size:29px}.welcome p{font-size:13px}.orb-stage{margin-bottom:3px}.message{padding:12px 14px}.composer{border-radius:18px}}
 @media(prefers-reduced-motion:reduce){.brand-orb,.mini-orb,.bigorb,.orb-ring{animation:none!important}}
+
+/* AETHER 2.0 — visible polish pass */
+@media(min-width:721px){
+ .sidebar{width:274px;padding:26px 17px}
+ .main{background:radial-gradient(ellipse at 50% 18%,rgba(105,69,190,.045),transparent 48%)}
+ .topbar{height:70px;padding-inline:28px}
+ .chat{padding:40px 32px;gap:22px}
+ .welcome{max-width:740px}
+ .orb-stage{height:250px;width:250px}
+ .bigorb{width:132px;height:132px;box-shadow:0 0 42px #a184ff88,0 0 115px #7b4cf444,inset 0 0 32px #e2d5ff77}
+ .ring-one{width:215px;height:215px}
+ .ring-two{width:176px;height:176px}
+ .message{max-width:min(75%,760px);padding:16px 20px;font-size:14.5px}
+}
+.orb-stage{filter:drop-shadow(0 0 12px rgba(133,96,255,.08))}
+.orb-ring{border-style:solid;box-shadow:0 0 22px rgba(133,96,255,.045)}
+.ring-one{border-color:rgba(178,151,255,.24)}
+.ring-two{border-color:rgba(114,222,255,.2)}
+.bigorb{animation:float 5.2s ease-in-out infinite,glow 4.1s ease-in-out infinite}
+@keyframes ringDrift{to{transform:rotate(360deg)}}
+@media(max-width:720px){
+ .bigorb{animation:float 5.2s ease-in-out infinite,glow 4.1s ease-in-out infinite!important;box-shadow:0 0 32px #a184ff70,0 0 72px #7b4cf433,inset 0 0 24px #e2d5ff66}
+ .orb-stage{height:188px;width:188px}
+ .ring-one{width:168px;height:168px}
+ .ring-two{width:142px;height:142px}
+ .welcome{padding-top:12px}
+ .suggestions{gap:10px}
+ .suggestion{border-radius:15px;box-shadow:0 5px 18px rgba(50,35,90,.12)}
+ .composer-wrap{padding-inline:12px}
+ .composer{border-color:rgba(170,145,255,.3);box-shadow:0 12px 32px rgba(0,0,0,.3),0 0 22px rgba(120,80,220,.09)}
+ .message{border-radius:17px}
+}
