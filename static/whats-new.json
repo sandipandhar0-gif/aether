@@ -1,8 +1,12 @@
 {
-  "version": "0.7.2",
+  "version": "0.7.3",
   "title": "What's new in AETHER",
-  "subtitle": "AETHER replies are easier to reuse and retry.",
+  "subtitle": "AETHER's response state feels more alive and clear.",
   "items": [
+    {
+      "title": "A clearer typing indicator",
+      "description": "AETHER now shows an animated three-dot indicator while thinking, with accessible status text and reduced-motion support."
+    },
     {
       "title": "Copy and regenerate replies",
       "description": "Copy any AETHER answer, or regenerate the latest reply without adding a duplicate message to your conversation."
