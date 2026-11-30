@@ -49,3 +49,5 @@ jobs:
         run: python tests/test_web_search_detection.py
       - name: Test conversational prompt behavior
         run: python tests/test_conversation_prompt.py
+      - name: Test personality settings
+        run: python tests/test_personality_settings.py
