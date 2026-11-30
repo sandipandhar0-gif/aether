@@ -171,3 +171,18 @@ body{background-color:#05050a;background-image:radial-gradient(ellipse at 50% 40
 .top-online-dot{width:5px;height:5px;border-radius:50%;background:#67d8b4;box-shadow:0 0 8px #67d8b477;}
 .top-title .mini-orb{width:18px;height:18px;}
 @media(max-width:720px){.top-brand-name{font-size:13px;letter-spacing:3px}.top-brand-status{font-size:8px;letter-spacing:1.4px}.top-title{gap:9px}}
+
+
+/* Step 2: calmer, compact welcome screen — keep existing chat behavior intact */
+.welcome{max-width:620px;padding:8px 12px 24px;background:none;border-radius:0}
+.orb-stage{height:142px;width:142px;margin:0 auto 2px}
+.bigorb{width:78px;height:78px}
+.ring-one{width:126px;height:126px}
+.ring-two{width:106px;height:106px}
+.welcome-eyebrow{margin:10px 0;font-size:9px;letter-spacing:2px}
+.welcome h1{font-size:clamp(27px,4vw,36px);letter-spacing:-1px;font-weight:500;margin:8px 0}
+.welcome p{font-size:13px;line-height:1.65;color:#958ca9;margin:0 0 18px}
+.suggestions{width:min(100%,440px);max-width:440px;display:grid;grid-template-columns:1fr;gap:8px;margin:0 auto}
+.suggestion{min-height:42px;text-align:left;padding:10px 13px;border-radius:12px;font-size:11px;background:rgba(18,16,28,.65);border-color:rgba(151,130,218,.16);box-shadow:none;transform:none}
+.suggestion:hover{transform:none;box-shadow:none}
+@media(max-width:720px){.welcome{padding:6px 6px 18px}.orb-stage{height:132px;width:132px}.bigorb{width:72px;height:72px}.ring-one{width:118px;height:118px}.ring-two{width:98px;height:98px}.welcome h1{font-size:29px}.welcome p{font-size:13px;margin-bottom:15px}.suggestions{width:min(100%,410px);gap:7px}.suggestion{min-height:42px;padding:10px 12px}}
