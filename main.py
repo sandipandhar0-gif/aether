@@ -382,11 +382,12 @@ def _aether_personality_prompt():
     )
 
 def _should_search_web(text):
-    # Explicit online requests always opt into search. Freshness-sensitive terms
-    # trigger grounding automatically, while ordinary conversation stays offline.
+    # Explicit online requests always opt into search. Strong current-information
+    # topics trigger automatically, while casual mentions of "today" do not.
     explicit=r"\b(search (the )?(web|internet|online)|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
-    fresh=r"\b(latest|current|today|yesterday|recent|this week|breaking|news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|currently|current events)\b"
-    return bool(re.search(explicit,text,re.I) or re.search(fresh,text,re.I))
+    topics=r"\b(news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|current events|latest news)\b"
+    current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
+    return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
 
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
