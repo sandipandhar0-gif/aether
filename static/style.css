@@ -136,3 +136,29 @@ body{background-image:radial-gradient(ellipse at 50% -5%,rgba(110,67,206,.22),tr
  .composer{border-color:rgba(170,145,255,.3);box-shadow:0 12px 32px rgba(0,0,0,.3),0 0 22px rgba(120,80,220,.09)}
  .message{border-radius:17px}
 }
+
+/* AETHER 2.0 — unmistakable interface redesign */
+:root{--bg:#05050a;--purple:#b69cff;--cyan:#75e5ff}
+body{background-color:#05050a;background-image:radial-gradient(ellipse at 50% 40%,rgba(75,43,145,.19),transparent 42%),radial-gradient(ellipse at 0% 100%,rgba(25,105,140,.13),transparent 40%);}
+.shell{background:linear-gradient(120deg,rgba(7,7,12,.2),transparent 25%)}
+.sidebar{width:286px;background:linear-gradient(180deg,#0b0a13 0%,#08080e 100%);border-right:1px solid rgba(173,145,255,.2);padding:28px 18px}
+.side-brand{padding:8px 10px 34px}.brand-orb{width:46px;height:46px;box-shadow:0 0 26px #9976ff66,inset 0 0 15px #d2c4ff66}
+.brand-name{font-size:18px;letter-spacing:5px}.brand-tag{font-size:9px;letter-spacing:2px}
+.new-chat-btn{padding:14px 15px;border-radius:15px;background:linear-gradient(110deg,rgba(132,99,255,.27),rgba(48,38,86,.13));border-color:rgba(180,155,255,.32);box-shadow:0 5px 22px rgba(89,57,167,.1)}
+.side-label{letter-spacing:2.2px;color:#82769f}.memory-card{border-radius:15px;padding:13px;background:rgba(24,21,37,.9);border-color:rgba(155,133,223,.2)}
+.topbar{height:72px;padding:0 28px;background:rgba(7,7,12,.84);border-bottom:1px solid rgba(173,145,255,.17)}
+.top-title{font-size:14px;letter-spacing:3px}.mini-orb{width:20px;height:20px;box-shadow:0 0 17px #9676ff88}
+.refresh-btn,.menu-btn{width:44px;height:44px;border-radius:14px;border-color:rgba(174,150,255,.22);background:rgba(24,21,36,.95)}
+.chat{padding:34px 32px 28px;gap:24px}
+.welcome{max-width:790px;padding:28px 22px 40px;border-radius:30px;background:radial-gradient(ellipse at 50% 0%,rgba(108,73,190,.13),transparent 58%);}
+.orb-stage{width:300px;height:300px;margin-bottom:18px}.bigorb{width:160px;height:160px;box-shadow:0 0 50px #aa8aff99,0 0 140px #784fe455,inset 0 0 36px #e2d5ff88;}
+.ring-one{width:265px;height:265px;border-color:rgba(185,159,255,.33)}.ring-two{width:218px;height:218px;border-color:rgba(115,226,255,.27)}
+.orb-particle{width:5px;height:5px;box-shadow:0 0 14px #c9afff}.p-one{top:40px;right:50px}.p-two{bottom:42px;left:49px}
+.welcome-eyebrow{font-size:10px;letter-spacing:3px;color:#b2a2d8;margin:22px 0}
+.welcome h1{font-size:clamp(36px,5vw,54px);letter-spacing:-2px;font-weight:600}.welcome h1 span{background:linear-gradient(100deg,#d4c4ff,#a38aff,#82e5ff);background-clip:text;-webkit-background-clip:text;color:transparent}
+.welcome p{font-size:15px;line-height:1.9;color:#a19bb8;margin-bottom:30px}
+.suggestions{gap:12px}.suggestion{padding:14px 17px;border-radius:16px;background:rgba(22,19,34,.9);border-color:rgba(171,148,240,.23);font-size:12px}.suggestion:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(85,58,156,.22)}
+.message{padding:15px 19px;border-radius:19px;font-size:14.5px;line-height:1.8}.user{background:linear-gradient(135deg,rgba(129,93,208,.36),rgba(50,40,87,.38));border-color:rgba(177,151,255,.28)}.assistant{background:rgba(17,16,26,.95);border-color:rgba(168,148,224,.16)}
+.composer-wrap{max-width:900px;padding:0 24px 17px}.composer{border-radius:23px;padding:14px 16px 10px;border-color:rgba(176,151,255,.32);background:rgba(15,14,23,.97);box-shadow:0 18px 50px rgba(0,0,0,.35),0 0 35px rgba(111,75,205,.11)}textarea{font-size:15px;padding:9px 6px}.composer-hint{font-size:10px;color:#817a99}#send{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#b39aff,#7657d5);box-shadow:0 0 24px #9672ff55}
+@media(max-width:720px){.sidebar{width:285px;padding:25px 17px}.topbar{height:62px;padding:0 12px}.chat{padding:10px 10px 16px}.welcome{padding:14px 8px 24px;border-radius:24px}.orb-stage{height:218px;width:218px;margin-bottom:5px}.bigorb{width:115px;height:115px}.ring-one{width:194px;height:194px}.ring-two{width:163px;height:163px}.p-one{top:25px;right:30px}.p-two{bottom:28px;left:30px}.welcome-eyebrow{margin:15px 0}.welcome h1{font-size:34px;letter-spacing:-1.2px}.welcome p{font-size:13.5px;line-height:1.8;margin-bottom:22px}.suggestions{display:grid;grid-template-columns:1fr;width:min(100%,440px);gap:9px}.suggestion{text-align:left;padding:13px 15px;min-height:48px;border-radius:15px}.composer-wrap{padding:0 10px max(10px,env(safe-area-inset-bottom))}.composer{border-radius:20px;padding:11px 12px 9px}.message{max-width:93%;padding:13px 15px;font-size:13.5px}}
+@media(prefers-reduced-motion:reduce){.brand-orb,.mini-orb,.bigorb,.orb-ring{animation:none!important}}
