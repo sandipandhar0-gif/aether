@@ -99,6 +99,9 @@ class Msg(BaseModel):
     content: str
     chat_id: str | None = None
 
+class RegenerateMsg(BaseModel):
+    chat_id: str
+
 AUTH_COOKIE = "aether_session"
 SESSION_SECONDS = 60 * 60 * 24 * 30
 
@@ -474,4 +477,47 @@ def chat(m: Msg, pid=Depends(current_profile)):
             _MEMORY_EXECUTOR.submit(store_memories,user,pid)
         except Exception as exc:
             print("Memory extraction scheduling failed:",str(exc)[:200])
+    return {"reply":reply,"recalled":recalled}
+
+@app.post("/api/chat/regenerate")
+def regenerate_chat(m: RegenerateMsg, pid=Depends(current_profile)):
+    chat_id=(m.chat_id or "").strip()
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="chat_id is required")
+    with conn() as c:
+        owned=c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Chat not found")
+        rows=c.execute(
+            "SELECT id,role,content FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 21",
+            (pid,chat_id)
+        ).fetchall()
+    recent=list(reversed(rows))
+    if not recent or recent[-1]["role"]!="assistant":
+        raise HTTPException(status_code=409, detail="There is no latest assistant reply to regenerate.")
+    target=recent[-1]
+    user_index=next((i for i in range(len(recent)-2,-1,-1) if recent[i]["role"]=="user"),None)
+    if user_index is None:
+        raise HTTPException(status_code=409, detail="The original user message could not be found.")
+    user=recent[user_index]["content"]
+    recalled=recall(user,pid)
+    memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
+    contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
+    system=(_aether_personality_prompt()+"\n\n"+memory_context)
+    web_search=_should_search_web(user)
+    if web_search:
+        system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+    try:
+        reply=gemini(contents,system_instruction=system,web_search=web_search)
+    except Exception as exc:
+        print("Reply regeneration failed:",str(exc)[:200])
+        raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.")
+    with conn() as c:
+        updated=c.execute(
+            "UPDATE messages SET content=%s WHERE id=%s AND profile_id=%s AND chat_id=%s AND NOT EXISTS (SELECT 1 FROM messages newer WHERE newer.profile_id=%s AND newer.chat_id=%s AND newer.id>%s)",
+            (reply,target["id"],pid,chat_id,pid,chat_id,target["id"])
+        )
+        if updated.rowcount != 1:
+            raise HTTPException(status_code=409, detail="A newer message was sent. Please try regenerating the latest reply.")
+        c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(datetime.now().isoformat(timespec="seconds"),chat_id,pid))
     return {"reply":reply,"recalled":recalled}
