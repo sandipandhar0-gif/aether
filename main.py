@@ -91,8 +91,11 @@ def migrate_old_database():
         c.execute("INSERT INTO schema_migrations (migration_key, created) VALUES (%s,%s)", (migration_key, datetime.now().isoformat(timespec="seconds")))
     print(f"Migration complete: {len(old_messages)} messages, {len(old_memories)} memories processed.")
 
-init_db()
-migrate_old_database()
+if DATABASE_URL:
+    init_db()
+    migrate_old_database()
+else:
+    print("Visual preview mode: database initialization skipped; chat APIs require a database.")
 
 class Msg(BaseModel):
     content: str
