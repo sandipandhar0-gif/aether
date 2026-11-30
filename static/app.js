@@ -22,6 +22,7 @@ document.getElementById('homeBtn').addEventListener('click',startNewChat);
 document.querySelectorAll('.suggestion').forEach(btn=>btn.addEventListener('click',()=>{input.value=btn.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'}));
 async function boot(){
   activeChatId=null;
+  await showWhatsNewIfNeeded();
   showWelcome();
   try{
     const r=await fetch('/api/chats',{credentials:'same-origin'});
@@ -34,3 +35,36 @@ async function boot(){
 }
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js').catch(console.warn));
 (async()=>{if(await checkAuth())await boot();else boot();})();
+/* AETHER What's New modal — shows once per release version on each browser. */
+async function showWhatsNewIfNeeded(){
+  const overlay=document.getElementById('whats-new-overlay');
+  if(!overlay)return;
+  try{
+    const res=await fetch('/static/whats-new.json?fresh='+Date.now(),{cache:'no-store'});
+    if(!res.ok)return;
+    const release=await res.json();
+    const seen=localStorage.getItem('aether-whats-new-version');
+    if(!release.version||seen===release.version)return;
+    document.getElementById('whats-new-title').textContent=release.title||"What's new";
+    document.getElementById('whats-new-subtitle').textContent=release.subtitle||'AETHER just got better.';
+    document.getElementById('whats-new-version').textContent='Version '+release.version;
+    const list=document.getElementById('whats-new-items');
+    list.innerHTML='';
+    (release.items||[]).slice(0,8).forEach(item=>{
+      const row=document.createElement('div');row.className='whats-new-item';
+      const mark=document.createElement('span');mark.className='whats-new-mark';mark.textContent='✦';
+      const copy=document.createElement('div');copy.className='whats-new-copy';
+      const title=document.createElement('strong');title.textContent=item.title||'Update';
+      const desc=document.createElement('span');desc.textContent=item.description||'';
+      copy.append(title,desc);row.append(mark,copy);list.appendChild(row);
+    });
+    const close=()=>{
+      try{localStorage.setItem('aether-whats-new-version',release.version);}catch{}
+      overlay.classList.add('hidden');
+    };
+    document.getElementById('whats-new-close').onclick=close;
+    overlay.onclick=e=>{if(e.target===overlay)close();};
+    document.addEventListener('keydown',function onEscape(e){if(e.key==='Escape'&&!overlay.classList.contains('hidden')){close();document.removeEventListener('keydown',onEscape);}});
+    overlay.classList.remove('hidden');
+  }catch(e){console.warn('Whats New unavailable',e);}
+}
