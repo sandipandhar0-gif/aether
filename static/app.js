@@ -172,7 +172,7 @@ async function boot(){
 }
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js').catch(console.warn));
 (async()=>{if(await checkAuth())await boot();else boot();})();
-/* AETHER What's New modal — shows once per release version on each browser. */
+/* AETHER What's New — first-time welcome vs latest release notes. */
 async function showWhatsNewIfNeeded(){
   const overlay=document.getElementById('whats-new-overlay');
   if(!overlay)return;
@@ -180,14 +180,21 @@ async function showWhatsNewIfNeeded(){
     const res=await fetch('/static/whats-new.json?fresh='+Date.now(),{cache:'no-store'});
     if(!res.ok)return;
     const release=await res.json();
-    const seen=localStorage.getItem('aether-whats-new-version');
-    if(!release.version||seen===release.version)return;
-    document.getElementById('whats-new-title').textContent=release.title||"What's new";
-    document.getElementById('whats-new-subtitle').textContent=release.subtitle||'AETHER just got better.';
+    if(!release.version)return;
+    let seenVersion='',hasSeenWelcome=false;
+    try{
+      seenVersion=localStorage.getItem('aether-whats-new-version')||'';
+      hasSeenWelcome=localStorage.getItem('aether-whats-new-first-run')==='1';
+    }catch{}
+    if(seenVersion===release.version)return;
+    const isFirstTime=!hasSeenWelcome&&!seenVersion;
+    const items=isFirstTime?(release.welcomeItems||[]): (release.items||[]);
+    document.getElementById('whats-new-title').textContent=isFirstTime?(release.welcomeTitle||'Welcome to AETHER'):(release.title||"What's new");
+    document.getElementById('whats-new-subtitle').textContent=isFirstTime?(release.welcomeSubtitle||'Here are a few things you can do.'):(release.subtitle||'AETHER just got better.');
     document.getElementById('whats-new-version').textContent='Version '+release.version;
     const list=document.getElementById('whats-new-items');
     list.innerHTML='';
-    (release.items||[]).slice(0,8).forEach(item=>{
+    items.slice(0,8).forEach(item=>{
       const row=document.createElement('div');row.className='whats-new-item';
       const mark=document.createElement('span');mark.className='whats-new-mark';mark.textContent='✦';
       const copy=document.createElement('div');copy.className='whats-new-copy';
@@ -196,12 +203,15 @@ async function showWhatsNewIfNeeded(){
       copy.append(title,desc);row.append(mark,copy);list.appendChild(row);
     });
     const close=()=>{
-      try{localStorage.setItem('aether-whats-new-version',release.version);}catch{}
+      try{
+        localStorage.setItem('aether-whats-new-version',release.version);
+        localStorage.setItem('aether-whats-new-first-run','1');
+      }catch{}
       overlay.classList.add('hidden');
     };
     document.getElementById('whats-new-close').onclick=close;
     overlay.onclick=e=>{if(e.target===overlay)close();};
     document.addEventListener('keydown',function onEscape(e){if(e.key==='Escape'&&!overlay.classList.contains('hidden')){close();document.removeEventListener('keydown',onEscape);}});
     overlay.classList.remove('hidden');
-  }catch(e){console.warn('Whats New unavailable',e);}
+  }catch(e){console.warn('WhatsNew unavailable',e);}
 }
