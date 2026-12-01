@@ -382,38 +382,3 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 #send:active{transform:scale(.96)}
 #send:disabled{opacity:.42;transform:none}
 @media(max-width:720px){.composer-wrap{padding:0 12px max(11px,env(safe-area-inset-bottom))}.composer{border-radius:21px;padding:11px 12px 10px}.composer textarea{font-size:16px;min-height:38px;padding:6px 5px 8px}.composer-bottom{padding-top:4px}#send{width:42px;height:42px;border-radius:14px}}
-
-
-/* AMBIENT ECLIPSE — reliable foreground/background stacking */
-:root{--ambient-violet:rgba(139,94,255,.18);--ambient-blue:rgba(92,116,255,.075)}
-.shell{position:relative;isolation:isolate;overflow:hidden}
-.shell::before,.shell::after{content:"";position:absolute;inset:-24%;pointer-events:none;border-radius:50%;z-index:0}
-.shell::before{background:radial-gradient(ellipse at 48% 36%,var(--ambient-violet),transparent 48%),radial-gradient(ellipse at 76% 72%,var(--ambient-blue),transparent 42%);filter:blur(52px);opacity:.9;animation:ambient-eclipse-drift 34s ease-in-out infinite alternate}
-.shell::after{background:radial-gradient(ellipse at 50% 42%,rgba(8,7,13,0) 0 18%,rgba(125,83,231,.055) 22%,rgba(125,83,231,.09) 27%,transparent 46%);filter:blur(36px);opacity:.75;animation:ambient-eclipse-breathe 16s ease-in-out infinite}
-.shell>*{position:relative;z-index:1}
-@keyframes ambient-eclipse-drift{0%{transform:translate3d(-2.5%,-1.5%,0) scale(1)}100%{transform:translate3d(2.5%,2%,0) scale(1.06)}}
-@keyframes ambient-eclipse-breathe{0%,100%{opacity:.5;transform:scale(.98)}50%{opacity:.82;transform:scale(1.035)}}
-@media(max-width:720px){.shell::before{filter:blur(34px);opacity:.65}.shell::after{opacity:.52;filter:blur(26px)}}
-@media(prefers-reduced-motion:reduce){.shell::before,.shell::after{animation:none!important}}
-
-
-/* MOBILE LAYOUT RECOVERY — prevent desktop sizing/offset rules from leaking into phones */
-@media (max-width: 720px) {
-  html, body { width:100%; max-width:100%; overflow-x:hidden; }
-  .shell { width:100%; max-width:100%; height:100dvh; min-width:0; }
-  .main { width:100%; max-width:100%; min-width:0; flex:1 1 0; overflow:hidden; }
-  .topbar { width:100%; min-width:0; }
-  .chat { width:100%; max-width:100%; min-width:0; flex:1 1 0; padding:12px 14px 20px; overflow-x:hidden; }
-  .welcome { width:100%; max-width:620px; min-width:0; margin:auto; padding:12px 8px 24px; text-align:center; }
-  .welcome h1 { max-width:100%; overflow-wrap:anywhere; }
-  .welcome > p { width:100%; max-width:470px; margin-left:auto; margin-right:auto; }
-  .welcome .suggestions { width:100%; max-width:440px; margin-left:auto; margin-right:auto; }
-  .composer-wrap { width:100%; max-width:840px; min-width:0; margin:0 auto; padding:0 12px max(10px,env(safe-area-inset-bottom)); }
-  .composer { width:100%; min-width:0; }
-  .composer textarea { width:100%; min-width:0; }
-}
-@media (max-width: 420px) {
-  .chat { padding-left:10px; padding-right:10px; }
-  .welcome { padding-left:4px; padding-right:4px; }
-  .composer-wrap { padding-left:10px; padding-right:10px; }
-}
