@@ -395,3 +395,25 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 @keyframes ambient-eclipse-breathe{0%,100%{opacity:.5;transform:scale(.98)}50%{opacity:.82;transform:scale(1.035)}}
 @media(max-width:720px){.shell::before{filter:blur(34px);opacity:.65}.shell::after{opacity:.52;filter:blur(26px)}}
 @media(prefers-reduced-motion:reduce){.shell::before,.shell::after{animation:none!important}}
+
+
+/* MOBILE LAYOUT RECOVERY — prevent desktop sizing/offset rules from leaking into phones */
+@media (max-width: 720px) {
+  html, body { width:100%; max-width:100%; overflow-x:hidden; }
+  .shell { width:100%; max-width:100%; height:100dvh; min-width:0; }
+  .main { width:100%; max-width:100%; min-width:0; flex:1 1 0; overflow:hidden; }
+  .topbar { width:100%; min-width:0; }
+  .chat { width:100%; max-width:100%; min-width:0; flex:1 1 0; padding:12px 14px 20px; overflow-x:hidden; }
+  .welcome { width:100%; max-width:620px; min-width:0; margin:auto; padding:12px 8px 24px; text-align:center; }
+  .welcome h1 { max-width:100%; overflow-wrap:anywhere; }
+  .welcome > p { width:100%; max-width:470px; margin-left:auto; margin-right:auto; }
+  .welcome .suggestions { width:100%; max-width:440px; margin-left:auto; margin-right:auto; }
+  .composer-wrap { width:100%; max-width:840px; min-width:0; margin:0 auto; padding:0 12px max(10px,env(safe-area-inset-bottom)); }
+  .composer { width:100%; min-width:0; }
+  .composer textarea { width:100%; min-width:0; }
+}
+@media (max-width: 420px) {
+  .chat { padding-left:10px; padding-right:10px; }
+  .welcome { padding-left:4px; padding-right:4px; }
+  .composer-wrap { padding-left:10px; padding-right:10px; }
+}
