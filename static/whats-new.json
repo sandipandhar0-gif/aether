@@ -1,17 +1,35 @@
 {
-  "version": "0.7.8",
+  "version": "0.7.9",
   "title": "What's new in AETHER",
-  "subtitle": "The latest update makes it easier to see what's new, without repeating older announcements.",
+  "subtitle": "A refreshed new-chat screen with clearer quick-start ideas.",
   "welcomeTitle": "Welcome to AETHER",
   "welcomeSubtitle": "A personal AI space for conversations, saved memory, and customization.",
   "welcomeItems": [
-    {"title": "AI conversations", "description": "Chat naturally, explore ideas, ask questions, and get help with everyday tasks."},
-    {"title": "Personal memory", "description": "AETHER can recall useful details saved to your profile across conversations."},
-    {"title": "Personality settings", "description": "Adjust conversation style, warmth, humor, and response length."},
-    {"title": "Conversation tools", "description": "Rename, pin, delete, copy, and regenerate conversations or replies where available."},
-    {"title": "Eclipse interface", "description": "A focused dark interface with an orb that reacts to conversation activity."}
+    {
+      "title": "AI conversations",
+      "description": "Chat naturally, explore ideas, ask questions, and get help with everyday tasks."
+    },
+    {
+      "title": "Personal memory",
+      "description": "AETHER can recall useful details saved to your profile across conversations."
+    },
+    {
+      "title": "Personality settings",
+      "description": "Adjust conversation style, warmth, humor, and response length."
+    },
+    {
+      "title": "Conversation tools",
+      "description": "Rename, pin, delete, copy, and regenerate conversations or replies where available."
+    },
+    {
+      "title": "Eclipse interface",
+      "description": "A focused dark interface with an orb that reacts to conversation activity."
+    }
   ],
   "items": [
-    {"title": "What's New, refreshed", "description": "Returning users now see only the latest release changes. First-time users get a brief AETHER feature overview."}
+    {
+      "title": "A refreshed empty chat",
+      "description": "A cleaner welcome screen and new quick-start prompts for planning, brainstorming, learning, or casual conversation."
+    }
   ]
 }

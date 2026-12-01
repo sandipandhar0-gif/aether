@@ -345,3 +345,14 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 @media(prefers-reduced-motion:reduce){
   body[data-aether-mood] .bigorb,body[data-aether-mood] .mini-orb,body[data-aether-mood] .brand-orb{transition:none!important}
 }
+
+/* Empty chat refresh — refined welcome hierarchy and quick-start cards */
+.welcome{max-width:680px;padding:12px 0 30px}
+.welcome .orb-stage{height:176px;width:176px;margin-bottom:2px}
+.welcome h1{margin:10px 0 12px;font-size:clamp(29px,4.4vw,42px);letter-spacing:-1.25px}
+.welcome>p{margin:0 auto 25px;max-width:470px;color:#9992aa;font-size:13px;line-height:1.85}
+.welcome .suggestions{max-width:530px;margin:0 auto;gap:10px}
+.welcome .suggestion{padding:11px 15px;border-radius:14px;border-color:rgba(166,139,230,.18);background:linear-gradient(145deg,rgba(31,27,42,.76),rgba(16,15,22,.72));font-size:11px;letter-spacing:.1px}
+.welcome .suggestion:hover{border-color:rgba(183,155,255,.42);box-shadow:0 8px 22px rgba(103,72,177,.12)}
+@media(max-width:600px){.welcome{padding:4px 0 22px}.welcome .orb-stage{height:150px;width:150px}.welcome>p{padding:0 8px;margin-bottom:20px}.welcome .suggestions{gap:8px}.welcome .suggestion{padding:10px 12px}}
+@media(prefers-reduced-motion:reduce){.welcome .suggestion:hover{transform:none}}
