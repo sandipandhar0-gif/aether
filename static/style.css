@@ -368,3 +368,17 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 .refresh-btn:hover{background:rgba(112,75,37,.22);border-color:rgba(228,164,84,.38);transform:translateY(-1px);}
 @media(max-width:720px){.topbar{gap:7px;padding:0 10px}.menu-btn,.refresh-btn{width:34px;height:34px;flex-basis:34px;border-radius:10px}.top-title{gap:6px}.top-title .mini-orb{width:18px;height:18px;flex-basis:18px}.top-pill{font-size:8px;padding:3px 5px;letter-spacing:.75px}}
 @media(max-width:380px){.topbar{gap:5px;padding:0 8px}.top-title{gap:5px}.top-pill{display:none}.menu-btn,.refresh-btn{width:32px;height:32px;flex-basis:32px}}
+
+/* Premium Eclipse composer */
+.composer-wrap{max-width:840px;padding:0 20px 15px}
+.composer{position:relative;border:1px solid rgba(166,139,242,.25);background:linear-gradient(145deg,rgba(23,21,34,.96),rgba(13,12,19,.94));border-radius:24px;padding:13px 14px 11px;box-shadow:0 12px 34px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.035);transition:border-color .2s,box-shadow .2s,transform .2s}
+.composer:focus-within{border-color:rgba(170,143,255,.5);box-shadow:0 12px 38px rgba(0,0,0,.24),0 0 0 3px rgba(142,104,231,.08),0 0 28px rgba(127,89,213,.08)}
+.composer textarea{min-height:34px;max-height:140px;padding:7px 6px 9px;font-size:15px;line-height:1.55;letter-spacing:.01em;color:#f0ecfa}
+.composer textarea::placeholder{color:#777287}
+.composer-bottom{display:flex;align-items:center;justify-content:flex-end;padding-top:6px}
+.composer-hint{display:none}
+#send{width:42px;height:42px;min-width:42px;min-height:42px;border:1px solid rgba(211,197,255,.12);border-radius:15px;background:linear-gradient(145deg,#aa8bff,#7358c6);color:#fff;font-size:23px;font-weight:600;box-shadow:0 5px 18px rgba(122,87,205,.24);transition:transform .18s,filter .18s,box-shadow .18s}
+#send:hover{transform:translateY(-2px);filter:brightness(1.1);box-shadow:0 7px 23px rgba(122,87,205,.34)}
+#send:active{transform:scale(.96)}
+#send:disabled{opacity:.42;transform:none}
+@media(max-width:720px){.composer-wrap{padding:0 12px max(11px,env(safe-area-inset-bottom))}.composer{border-radius:21px;padding:11px 12px 10px}.composer textarea{font-size:16px;min-height:38px;padding:6px 5px 8px}.composer-bottom{padding-top:4px}#send{width:42px;height:42px;border-radius:14px}}
