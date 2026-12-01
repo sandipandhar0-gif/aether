@@ -384,14 +384,14 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 @media(max-width:720px){.composer-wrap{padding:0 12px max(11px,env(safe-area-inset-bottom))}.composer{border-radius:21px;padding:11px 12px 10px}.composer textarea{font-size:16px;min-height:38px;padding:6px 5px 8px}.composer-bottom{padding-top:4px}#send{width:42px;height:42px;border-radius:14px}}
 
 
-/* AMBIENT ECLIPSE — soft violet atmosphere behind the interface */
-:root{--ambient-violet:rgba(139,94,255,.13);--ambient-blue:rgba(92,116,255,.055)}
-body{position:relative;isolation:isolate;overflow-x:hidden}
-body::before,body::after{content:"";position:fixed;pointer-events:none;z-index:-1;inset:-18%;border-radius:50%;will-change:transform,opacity}
-body::before{background:radial-gradient(ellipse at 48% 36%,var(--ambient-violet),transparent 43%),radial-gradient(ellipse at 76% 72%,var(--ambient-blue),transparent 38%);filter:blur(38px);opacity:.72;animation:ambient-eclipse-drift 34s ease-in-out infinite alternate}
-body::after{inset:-30%;background:radial-gradient(ellipse at 50% 42%,rgba(8,7,13,0) 0 18%,rgba(125,83,231,.045) 22%,rgba(125,83,231,.075) 27%,transparent 44%);filter:blur(28px);opacity:.68;animation:ambient-eclipse-breathe 16s ease-in-out infinite}
-.shell{position:relative;z-index:1}
+/* AMBIENT ECLIPSE — reliable foreground/background stacking */
+:root{--ambient-violet:rgba(139,94,255,.18);--ambient-blue:rgba(92,116,255,.075)}
+.shell{position:relative;isolation:isolate;overflow:hidden}
+.shell::before,.shell::after{content:"";position:absolute;inset:-24%;pointer-events:none;border-radius:50%;z-index:0}
+.shell::before{background:radial-gradient(ellipse at 48% 36%,var(--ambient-violet),transparent 48%),radial-gradient(ellipse at 76% 72%,var(--ambient-blue),transparent 42%);filter:blur(52px);opacity:.9;animation:ambient-eclipse-drift 34s ease-in-out infinite alternate}
+.shell::after{background:radial-gradient(ellipse at 50% 42%,rgba(8,7,13,0) 0 18%,rgba(125,83,231,.055) 22%,rgba(125,83,231,.09) 27%,transparent 46%);filter:blur(36px);opacity:.75;animation:ambient-eclipse-breathe 16s ease-in-out infinite}
+.shell>*{position:relative;z-index:1}
 @keyframes ambient-eclipse-drift{0%{transform:translate3d(-2.5%,-1.5%,0) scale(1)}100%{transform:translate3d(2.5%,2%,0) scale(1.06)}}
-@keyframes ambient-eclipse-breathe{0%,100%{opacity:.48;transform:scale(.98)}50%{opacity:.78;transform:scale(1.035)}}
-@media(max-width:720px){body::before{filter:blur(24px);opacity:.55}body::after{opacity:.45;filter:blur(20px)}}
-@media(prefers-reduced-motion:reduce){body::before,body::after{animation:none!important}}
+@keyframes ambient-eclipse-breathe{0%,100%{opacity:.5;transform:scale(.98)}50%{opacity:.82;transform:scale(1.035)}}
+@media(max-width:720px){.shell::before{filter:blur(34px);opacity:.65}.shell::after{opacity:.52;filter:blur(26px)}}
+@media(prefers-reduced-motion:reduce){.shell::before,.shell::after{animation:none!important}}
