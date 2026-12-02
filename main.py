@@ -234,6 +234,39 @@ def current_profile(request: Request, response: Response):
 def home():
     return FileResponse(str(STATIC_DIR / "index.html"))
 
+
+@app.post("/api/voice/transcribe")
+async def transcribe_voice(request: Request, pid=Depends(current_profile)):
+    # Audio is processed in memory only; never write recordings to disk or chat history.
+    mime_type=request.headers.get("content-type","").split(";",1)[0].strip().lower()
+    allowed_types={"audio/webm","audio/ogg","audio/mp4","audio/wav","audio/mpeg","audio/aac","audio/flac"}
+    if mime_type not in allowed_types:
+        raise HTTPException(status_code=415,detail="Unsupported audio format. Please try recording again.")
+    try:
+        declared_size=int(request.headers.get("content-length","0") or "0")
+    except ValueError:
+        declared_size=0
+    max_audio_bytes=8*1024*1024
+    if declared_size>max_audio_bytes:
+        raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
+    audio=await request.body()
+    if not audio:
+        raise HTTPException(status_code=400,detail="No audio was received.")
+    if len(audio)>max_audio_bytes:
+        raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
+    prompt=("Transcribe the spoken audio accurately. Return only the words that were spoken, "
+            "in the original language and script. Do not answer the speaker, translate, summarize, "
+            "or add commentary. If no intelligible speech is present, return an empty string.")
+    encoded=base64.b64encode(audio).decode("ascii")
+    contents=[{"role":"user","parts":[{"text":prompt},{"inlineData":{"mimeType":mime_type,"data":encoded}}]}]
+    try:
+        transcript=gemini(contents,temperature=0.1,max_output_tokens=512).strip()
+    except Exception as exc:
+        print("Voice transcription failed:",str(exc)[:200])
+        raise HTTPException(status_code=502,detail="AETHER couldn't transcribe that recording. Please try again.")
+    return {"text":transcript[:4000]}
+
+
 @app.get("/api/chats")
 def list_chats(pid=Depends(current_profile)):
     with conn() as c:
