@@ -151,6 +151,78 @@ async function startNewChat(){setOrbState('idle');try{const r=await fetch('/api/
 async function openChat(id){activeChatId=id;setOrbState('idle');chat.innerHTML='';document.getElementById('sidebar').classList.remove('open');input.value='';try{const r=await fetch('/api/history?chat_id='+encodeURIComponent(id),{credentials:'same-origin'});if(!r.ok)throw new Error('history failed');const items=await r.json();if(!items.length)chat.insertAdjacentHTML('beforeend',welcomeMarkup);else{items.forEach(x=>bubble(x.role==='user'?'user':'assistant',x.content,x.created));const replies=[...chat.querySelectorAll('.message.assistant')];const latestIsAssistant=items[items.length-1]?.role==='assistant';replies.forEach((el,index)=>addMessageActions(el,latestIsAssistant&&index===replies.length-1));}document.getElementById('history-status').textContent='Conversation restored · Account memory enabled';}catch(e){showWelcome();document.getElementById('history-status').textContent='Chat history could not load';}await refreshChatList();}
 form.addEventListener('submit',async e=>{e.preventDefault();const text=input.value.trim();if(!text)return;setOrbMood(classifyOrbMood(text));if(!activeChatId)await startNewChat();if(!activeChatId)return;hideWelcome();disablePreviousRegenerate();bubble('user',text,new Date());input.value='';input.style.height='auto';send.disabled=true;setOrbState('thinking');const typ=typingBubble();try{const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({content:text,chat_id:activeChatId})});if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}if(!res.ok){let detail='HTTP '+res.status;try{const errData=await res.json();if(errData.detail)detail+=': '+errData.detail;}catch{}throw new Error(detail);}const data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,true);setOrbState('responding');window.setTimeout(()=>{if(document.body.dataset.aetherState==='responding')setOrbState('idle');},1500);await refreshChatList();}catch(err){settleTypingBubble(typ,'AETHER could not reply: '+(err?.message||'Unknown error')+'. Please try again.');setOrbState('offline');}finally{send.disabled=false;input.focus();chat.scrollTop=chat.scrollHeight}});
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'});
+const voiceButton=document.getElementById('voice-input');
+const voiceStatus=document.getElementById('voice-status');
+const SpeechRecognitionAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
+let voiceRecognition=null,voiceBaseText='',voiceLastError='';
+function setVoiceStatus(message){if(voiceStatus)voiceStatus.textContent=message||'';}
+function setVoiceListening(listening){
+  voiceButton?.classList.toggle('is-listening',listening);
+  voiceButton?.setAttribute('aria-pressed',String(listening));
+  voiceButton?.setAttribute('aria-label',listening?'Stop voice input':'Start voice input');
+  voiceButton?.setAttribute('title',listening?'Stop voice input':'Start voice input');
+}
+if(!SpeechRecognitionAPI){
+  voiceButton.disabled=true;
+  voiceButton.title='Voice input is not supported by this browser';
+  voiceButton.setAttribute('aria-label','Voice input is not supported by this browser');
+  setVoiceStatus('Voice input unavailable in this browser');
+}else{
+  voiceRecognition=new SpeechRecognitionAPI();
+  voiceRecognition.lang=navigator.language||'en-IN';
+  voiceRecognition.continuous=false;
+  voiceRecognition.interimResults=true;
+  voiceRecognition.onstart=()=>{
+    voiceLastError='';
+    voiceBaseText=input.value.trimEnd();
+    setVoiceListening(true);
+    setVoiceStatus('Listening… speak now');
+  };
+  voiceRecognition.onresult=event=>{
+    let finalText='',interimText='';
+    for(let i=0;i<event.results.length;i++){
+      const part=event.results[i][0]?.transcript||'';
+      if(event.results[i].isFinal)finalText+=part;
+      else interimText+=part;
+    }
+    if(finalText.trim()){
+      const combined=[voiceBaseText,finalText.trim()].filter(Boolean).join(voiceBaseText?' ':'');
+      input.value=combined;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      setVoiceStatus('Voice captured · review and send');
+    }else if(interimText.trim()){
+      setVoiceStatus('Hearing: '+interimText.trim());
+    }
+  };
+  voiceRecognition.onerror=event=>{
+    voiceLastError=event.error||'unknown';
+    const messages={
+      'not-allowed':'Microphone permission blocked · allow it in browser settings',
+      'service-not-allowed':'Speech recognition service is unavailable',
+      'no-speech':'No speech detected · tap the mic to try again',
+      'audio-capture':'No microphone detected',
+      'network':'Speech recognition network error · try again'
+    };
+    setVoiceStatus(messages[voiceLastError]||'Voice input error · please try again');
+  };
+  voiceRecognition.onend=()=>{
+    setVoiceListening(false);
+    if(!voiceLastError&&!voiceStatus.textContent.startsWith('Voice captured'))setVoiceStatus('Voice input ready');
+  };
+  voiceButton.addEventListener('click',()=>{
+    if(!voiceRecognition)return;
+    if(voiceButton.getAttribute('aria-pressed')==='true'){
+      voiceRecognition.stop();
+      return;
+    }
+    try{
+      setVoiceStatus('Starting microphone…');
+      voiceRecognition.start();
+    }catch(error){
+      setVoiceStatus('Could not start microphone · try again');
+    }
+  });
+}
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
 document.getElementById('clear').addEventListener('click',startNewChat);
 document.getElementById('menuBtn').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));

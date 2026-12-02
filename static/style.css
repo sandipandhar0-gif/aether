@@ -394,3 +394,14 @@ body::after{background:radial-gradient(ellipse at 50% 50%,transparent 0 18%,rgba
 @keyframes aether-ambient-breathe{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1.04)}}
 @media(max-width:720px){body::before{filter:blur(38px);opacity:.78}body::after{filter:blur(30px);opacity:.68}}
 @media(prefers-reduced-motion:reduce){body::before,body::after{animation:none!important;will-change:auto}}
+
+/* AETHER voice input — Step 1 */
+#voice-input{width:34px;height:32px;display:grid;place-items:center;border:1px solid rgba(157,132,231,.18);border-radius:10px;background:rgba(35,29,53,.72);color:#b9a6ed;font-size:15px;line-height:1;transition:background .18s,border-color .18s,box-shadow .18s}
+#voice-input:hover:not(:disabled){border-color:rgba(177,148,255,.48);background:rgba(74,54,112,.48)}
+#voice-input:focus-visible{outline:2px solid #a98aff;outline-offset:2px}
+#voice-input:disabled{opacity:.38;cursor:not-allowed}
+#voice-input.is-listening{color:#fff;border-color:rgba(255,111,153,.75);background:rgba(133,48,91,.38);box-shadow:0 0 0 3px rgba(255,111,153,.12),0 0 18px rgba(255,111,153,.22);animation:voicePulse 1.25s ease-in-out infinite}
+.voice-status{min-width:0;flex:1;padding:0 7px;color:#9187ad;font-size:9px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes voicePulse{0%,100%{box-shadow:0 0 0 2px rgba(255,111,153,.09),0 0 12px rgba(255,111,153,.14)}50%{box-shadow:0 0 0 5px rgba(255,111,153,.16),0 0 22px rgba(255,111,153,.3)}}
+@media(max-width:720px){#voice-input{min-width:42px;min-height:42px}.voice-status{font-size:8px}}
+@media(prefers-reduced-motion:reduce){#voice-input.is-listening{animation:none}}
