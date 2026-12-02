@@ -154,7 +154,8 @@ input.addEventListener('input',()=>{input.style.height='auto';input.style.height
 const voiceButton=document.getElementById('voice-input');
 const voiceStatus=document.getElementById('voice-status');
 const SpeechRecognitionAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
-let voiceRecognition=null,voiceBaseText='',voiceLastError='';
+const standaloneMode=window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true;
+let voiceRecognition=null,voiceBaseText='',voiceLastError='',voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceTimer=null,voiceBusy=false;
 function setVoiceStatus(message){if(voiceStatus)voiceStatus.textContent=message||'';}
 function setVoiceListening(listening){
   voiceButton?.classList.toggle('is-listening',listening);
@@ -162,12 +163,55 @@ function setVoiceListening(listening){
   voiceButton?.setAttribute('aria-label',listening?'Stop voice input':'Start voice input');
   voiceButton?.setAttribute('title',listening?'Stop voice input':'Start voice input');
 }
-if(!SpeechRecognitionAPI){
-  voiceButton.disabled=true;
-  voiceButton.title='Voice input is not supported by this browser';
-  voiceButton.setAttribute('aria-label','Voice input is not supported by this browser');
-  setVoiceStatus('Voice input unavailable in this browser');
-}else{
+function cleanupVoiceStream(){
+  if(voiceTimer){clearTimeout(voiceTimer);voiceTimer=null;}
+  if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null;}
+  voiceRecorder=null;
+  setVoiceListening(false);
+}
+async function startRecorderVoice(){
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
+    setVoiceStatus('Audio recording is not supported here · open AETHER in Chrome');
+    return;
+  }
+  try{
+    voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+    const selected=candidates.find(type=>MediaRecorder.isTypeSupported(type));
+    voiceRecorder=selected?new MediaRecorder(voiceStream,{mimeType:selected}):new MediaRecorder(voiceStream);
+    voiceChunks=[];
+    voiceRecorder.ondataavailable=event=>{if(event.data?.size)voiceChunks.push(event.data);};
+    voiceRecorder.onerror=()=>{cleanupVoiceStream();setVoiceStatus('Recording failed · please try again');};
+    voiceRecorder.onstop=async()=>{
+      const blob=new Blob(voiceChunks,{type:voiceRecorder?.mimeType||'audio/webm'});
+      cleanupVoiceStream();
+      if(!blob.size){setVoiceStatus('No audio captured · tap the mic and try again');return;}
+      if(blob.size>8*1024*1024){setVoiceStatus('Recording too large · please speak for a shorter time');return;}
+      setVoiceStatus('Transcribing your voice…');
+      voiceBusy=true;
+      try{
+        const response=await fetch('/api/voice/transcribe',{method:'POST',credentials:'same-origin',headers:{'Content-Type':blob.type||'audio/webm'},body:blob});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(data.detail||'Transcription failed');
+        const transcript=String(data.text||'').trim();
+        if(!transcript){setVoiceStatus('I couldn’t hear clear speech · try again');return;}
+        input.value=[voiceBaseText,transcript].filter(Boolean).join(voiceBaseText?' ':'');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        setVoiceStatus('Voice captured · review and send');
+      }catch(error){setVoiceStatus(error.message||'Could not transcribe audio · try again');}
+      finally{voiceBusy=false;}
+    };
+    voiceRecorder.start();
+    setVoiceListening(true);
+    setVoiceStatus('Listening… tap the mic again to finish');
+    voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Finishing recording…');voiceRecorder.stop();}},20000);
+  }catch(error){
+    cleanupVoiceStream();
+    const denied=error?.name==='NotAllowedError'||error?.name==='SecurityError';
+    setVoiceStatus(denied?'Microphone access unavailable · check this app’s site permission in Chrome': 'Could not access microphone · please try again');
+  }
+}
+if(SpeechRecognitionAPI){
   voiceRecognition=new SpeechRecognitionAPI();
   voiceRecognition.lang=navigator.language||'en-IN';
   voiceRecognition.continuous=false;
@@ -186,43 +230,40 @@ if(!SpeechRecognitionAPI){
       else interimText+=part;
     }
     if(finalText.trim()){
-      const combined=[voiceBaseText,finalText.trim()].filter(Boolean).join(voiceBaseText?' ':'');
-      input.value=combined;
+      input.value=[voiceBaseText,finalText.trim()].filter(Boolean).join(voiceBaseText?' ':'');
       input.dispatchEvent(new Event('input',{bubbles:true}));
       setVoiceStatus('Voice captured · review and send');
-    }else if(interimText.trim()){
-      setVoiceStatus('Hearing: '+interimText.trim());
-    }
+    }else if(interimText.trim())setVoiceStatus('Hearing: '+interimText.trim());
   };
   voiceRecognition.onerror=event=>{
     voiceLastError=event.error||'unknown';
-    const messages={
-      'not-allowed':'Microphone permission blocked · allow it in browser settings',
-      'service-not-allowed':'Speech recognition service is unavailable',
-      'no-speech':'No speech detected · tap the mic to try again',
-      'audio-capture':'No microphone detected',
-      'network':'Speech recognition network error · try again'
-    };
+    if(['not-allowed','service-not-allowed'].includes(voiceLastError)&&!standaloneMode){
+      setVoiceStatus('Speech recognition unavailable · switching to audio recording…');
+      startRecorderVoice();
+      return;
+    }
+    const messages={'not-allowed':'Speech recognition blocked · switching to audio recording…','service-not-allowed':'Speech service unavailable · switching to audio recording…','no-speech':'No speech detected · tap the mic to try again','audio-capture':'No microphone detected','network':'Speech recognition network error · try again'};
     setVoiceStatus(messages[voiceLastError]||'Voice input error · please try again');
+    if(['not-allowed','service-not-allowed'].includes(voiceLastError)&&standaloneMode)startRecorderVoice();
   };
   voiceRecognition.onend=()=>{
+    if(voiceRecorder?.state==='recording')return;
     setVoiceListening(false);
     if(!voiceLastError&&!voiceStatus.textContent.startsWith('Voice captured'))setVoiceStatus('Voice input ready');
   };
-  voiceButton.addEventListener('click',()=>{
-    if(!voiceRecognition)return;
-    if(voiceButton.getAttribute('aria-pressed')==='true'){
-      voiceRecognition.stop();
-      return;
-    }
-    try{
-      setVoiceStatus('Starting microphone…');
-      voiceRecognition.start();
-    }catch(error){
-      setVoiceStatus('Could not start microphone · try again');
-    }
-  });
 }
+voiceButton?.addEventListener('click',()=>{
+  if(voiceBusy)return;
+  if(voiceRecorder?.state==='recording'){voiceRecorder.stop();return;}
+  if(standaloneMode){voiceBaseText=input.value.trimEnd();startRecorderVoice();return;}
+  if(voiceRecognition){
+    try{setVoiceStatus('Starting microphone…');voiceRecognition.start();}
+    catch(error){voiceBaseText=input.value.trimEnd();startRecorderVoice();}
+    return;
+  }
+  voiceBaseText=input.value.trimEnd();
+  startRecorderVoice();
+});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
 document.getElementById('clear').addEventListener('click',startNewChat);
 document.getElementById('menuBtn').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));
