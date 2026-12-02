@@ -169,13 +169,34 @@ function cleanupVoiceStream(){
   voiceRecorder=null;
   setVoiceListening(false);
 }
+async function microphonePermissionState(){
+  try{
+    if(!navigator.permissions?.query)return 'unknown';
+    const permission=await navigator.permissions.query({name:'microphone'});
+    return permission.state||'unknown';
+  }catch{return 'unknown';}
+}
 async function startRecorderVoice(){
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
-    setVoiceStatus('Audio recording is not supported here · open AETHER in Chrome');
+  if(!window.isSecureContext){
+    setVoiceStatus('Microphone requires a secure HTTPS connection · open the official AETHER link in Chrome');
+    return;
+  }
+  if(!navigator.mediaDevices?.getUserMedia){
+    setVoiceStatus('This app context does not expose microphone access · open AETHER directly in Chrome and refresh');
+    return;
+  }
+  if(!window.MediaRecorder){
+    setVoiceStatus('Audio recording is not supported by this browser · update Chrome and try again');
+    return;
+  }
+  const policy=document.permissionsPolicy||document.featurePolicy;
+  if(policy?.allowsFeature&&!policy.allowsFeature('microphone')){
+    setVoiceStatus('The browser policy is blocking this page from using the microphone · refresh AETHER or reopen it in Chrome');
     return;
   }
   try{
-    voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    // Start with the least restrictive audio request for Android compatibility.
+    voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});
     const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
     const selected=candidates.find(type=>MediaRecorder.isTypeSupported(type));
     voiceRecorder=selected?new MediaRecorder(voiceStream,{mimeType:selected}):new MediaRecorder(voiceStream);
@@ -207,8 +228,28 @@ async function startRecorderVoice(){
     voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Finishing recording…');voiceRecorder.stop();}},20000);
   }catch(error){
     cleanupVoiceStream();
-    const denied=error?.name==='NotAllowedError'||error?.name==='SecurityError';
-    setVoiceStatus(denied?'Microphone access unavailable · check this app’s site permission in Chrome': 'Could not access microphone · please try again');
+    const name=error?.name||'UnknownError';
+    if(name==='NotAllowedError'||name==='SecurityError'){
+      const permission=await microphonePermissionState();
+      if(!window.isSecureContext){
+        setVoiceStatus('Microphone blocked: AETHER is not running in a secure HTTPS context');
+      }else if(permission==='denied'){
+        setVoiceStatus('Android/Chrome reports microphone permission denied · open AETHER site settings and allow Microphone');
+      }else if(permission==='granted'){
+        setVoiceStatus('Android reports microphone permission allowed, but the system blocked capture · check the phone-wide Mic access switch and close other apps using the mic');
+      }else{
+        setVoiceStatus('Microphone permission was not granted to this app context · reopen AETHER in Chrome and allow the prompt');
+      }
+      console.warn('AETHER microphone access rejected', {name, permission, secureContext:window.isSecureContext, standalone:standaloneMode, origin:location.origin});
+    }else if(name==='NotFoundError'||name==='DevicesNotFoundError'){
+      setVoiceStatus('No microphone was found on this device');
+    }else if(name==='NotReadableError'||name==='TrackStartError'){
+      setVoiceStatus('The microphone is busy or unavailable · close other apps using it and try again');
+    }else if(name==='OverconstrainedError'){
+      setVoiceStatus('The microphone does not support the requested audio settings · try again');
+    }else{
+      setVoiceStatus('Microphone error ('+name+') · '+(error?.message||'please try again'));
+    }
   }
 }
 if(SpeechRecognitionAPI){
