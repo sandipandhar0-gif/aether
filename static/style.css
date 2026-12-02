@@ -382,3 +382,15 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 #send:active{transform:scale(.96)}
 #send:disabled{opacity:.42;transform:none}
 @media(max-width:720px){.composer-wrap{padding:0 12px max(11px,env(safe-area-inset-bottom))}.composer{border-radius:21px;padding:11px 12px 10px}.composer textarea{font-size:16px;min-height:38px;padding:6px 5px 8px}.composer-bottom{padding-top:4px}#send{width:42px;height:42px;border-radius:14px}}
+
+
+/* AMBIENT AETHER — atmospheric light behind the stable Eclipse shell */
+body{isolation:isolate;overflow-x:hidden}
+body::before,body::after{content:"";position:fixed;inset:-18%;pointer-events:none;z-index:0;border-radius:50%;will-change:transform,opacity}
+body::before{background:radial-gradient(ellipse at 48% 34%,rgba(139,94,255,.15),transparent 44%),radial-gradient(ellipse at 78% 72%,rgba(92,116,255,.07),transparent 40%);filter:blur(42px);opacity:.72;animation:aether-ambient-drift 36s ease-in-out infinite alternate}
+body::after{background:radial-gradient(ellipse at 52% 45%,transparent 0 19%,rgba(125,83,231,.035) 24%,rgba(125,83,231,.065) 30%,transparent 47%);filter:blur(32px);opacity:.58;animation:aether-ambient-breathe 19s ease-in-out infinite}
+.shell{position:relative;z-index:1}
+@keyframes aether-ambient-drift{0%{transform:translate3d(-1.5%,-1%,0) scale(1)}100%{transform:translate3d(1.5%,1.5%,0) scale(1.045)}}
+@keyframes aether-ambient-breathe{0%,100%{opacity:.42;transform:scale(.985)}50%{opacity:.68;transform:scale(1.025)}}
+@media(max-width:720px){body::before{filter:blur(28px);opacity:.52}body::after{filter:blur(22px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){body::before,body::after{animation:none!important;will-change:auto}}
