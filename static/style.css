@@ -384,13 +384,13 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(183,137,83,.42)}
 @media(max-width:720px){.composer-wrap{padding:0 12px max(11px,env(safe-area-inset-bottom))}.composer{border-radius:21px;padding:11px 12px 10px}.composer textarea{font-size:16px;min-height:38px;padding:6px 5px 8px}.composer-bottom{padding-top:4px}#send{width:42px;height:42px;border-radius:14px}}
 
 
-/* AMBIENT AETHER — atmospheric light behind the stable Eclipse shell */
+/* AMBIENT AETHER — visible atmospheric lighting, isolated from layout */
 body{isolation:isolate;overflow-x:hidden}
-body::before,body::after{content:"";position:fixed;inset:-18%;pointer-events:none;z-index:0;border-radius:50%;will-change:transform,opacity}
-body::before{background:radial-gradient(ellipse at 48% 34%,rgba(139,94,255,.15),transparent 44%),radial-gradient(ellipse at 78% 72%,rgba(92,116,255,.07),transparent 40%);filter:blur(42px);opacity:.72;animation:aether-ambient-drift 36s ease-in-out infinite alternate}
-body::after{background:radial-gradient(ellipse at 52% 45%,transparent 0 19%,rgba(125,83,231,.035) 24%,rgba(125,83,231,.065) 30%,transparent 47%);filter:blur(32px);opacity:.58;animation:aether-ambient-breathe 19s ease-in-out infinite}
+body::before,body::after{content:"";position:fixed;inset:-24%;pointer-events:none;z-index:0;border-radius:50%;will-change:transform,opacity}
+body::before{background:radial-gradient(ellipse at 48% 28%,rgba(139,94,255,.34),transparent 38%),radial-gradient(ellipse at 82% 68%,rgba(72,119,255,.22),transparent 35%),radial-gradient(ellipse at 12% 82%,rgba(155,86,255,.18),transparent 32%);filter:blur(58px);opacity:.95;animation:aether-ambient-drift 24s ease-in-out infinite alternate}
+body::after{background:radial-gradient(ellipse at 50% 50%,transparent 0 18%,rgba(145,102,255,.08) 24%,rgba(115,83,231,.16) 31%,rgba(72,96,190,.06) 39%,transparent 49%);filter:blur(42px);opacity:.82;animation:aether-ambient-breathe 14s ease-in-out infinite}
 .shell{position:relative;z-index:1}
-@keyframes aether-ambient-drift{0%{transform:translate3d(-1.5%,-1%,0) scale(1)}100%{transform:translate3d(1.5%,1.5%,0) scale(1.045)}}
-@keyframes aether-ambient-breathe{0%,100%{opacity:.42;transform:scale(.985)}50%{opacity:.68;transform:scale(1.025)}}
-@media(max-width:720px){body::before{filter:blur(28px);opacity:.52}body::after{filter:blur(22px);opacity:.4}}
+@keyframes aether-ambient-drift{0%{transform:translate3d(-2%,-1.5%,0) scale(1)}100%{transform:translate3d(2%,1.5%,0) scale(1.06)}}
+@keyframes aether-ambient-breathe{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1.04)}}
+@media(max-width:720px){body::before{filter:blur(38px);opacity:.78}body::after{filter:blur(30px);opacity:.68}}
 @media(prefers-reduced-motion:reduce){body::before,body::after{animation:none!important;will-change:auto}}
