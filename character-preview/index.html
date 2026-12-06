@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090817">
+<title>AETHER · Character Preview</title>
+<style>
+:root{color-scheme:dark;--ink:#f5f0ff;--muted:#a9a1c5;--violet:#a78bfa;--cyan:#8de6ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 50% 25%,#34205d 0,#17132d 35%,#090817 76%);display:grid;place-items:center;padding:24px}
+.wrap{width:min(100%,980px);display:grid;grid-template-columns:minmax(0,1.15fr) minmax(260px,.85fr);gap:22px;align-items:stretch}
+.stage,.panel{border:1px solid #b6a0ff24;background:#100e20c9;backdrop-filter:blur(18px);border-radius:26px;box-shadow:0 24px 90px #0006}
+.stage{min-height:640px;display:grid;place-items:center;position:relative;overflow:hidden;padding:20px}
+.stage:before,.stage:after{content:"";position:absolute;border:1px solid #a98aff22;border-radius:50%;width:470px;height:470px;pointer-events:none}
+.stage:after{width:560px;height:560px;border-color:#73dfff14}
+.glow{position:absolute;width:320px;height:380px;background:#9064ff30;filter:blur(80px);border-radius:50%}
+.character{width:min(100%,510px);position:relative;z-index:1;filter:drop-shadow(0 18px 35px #05030d80);animation:float 5s ease-in-out infinite}
+.panel{padding:28px;display:flex;flex-direction:column;gap:18px}
+.kicker{font-size:10px;letter-spacing:2.5px;color:#b6a1ff;text-transform:uppercase}
+h1{font-size:clamp(27px,4vw,38px);letter-spacing:-1.2px;margin:0}
+p{color:var(--muted);font-size:14px;line-height:1.7;margin:0}
+.pill{display:inline-flex;align-self:flex-start;border:1px solid #9f88ff44;background:#8b68ff18;border-radius:99px;padding:7px 11px;font-size:11px;color:#d7caff}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:4px}
+button{border:1px solid #b5a0ff30;background:#211a36;color:#eee7ff;padding:11px 12px;border-radius:12px;font:inherit;font-size:12px;cursor:pointer;transition:.18s}
+button:hover,button[aria-pressed=true]{background:#493477;border-color:#c0a8ff88;transform:translateY(-1px)}
+button.primary{grid-column:1/-1;background:linear-gradient(110deg,#7954ce,#5364bb);border:0}
+.note{margin-top:auto;padding-top:16px;border-top:1px solid #b5a0ff20;font-size:11px;color:#8f87aa;line-height:1.65}
+.eye{transform-box:fill-box;transform-origin:center;transition:transform .12s}
+.character.blink .eye{transform:scaleY(.08)}
+.brow,.mouth{transition:all .2s}
+.character[data-expression="happy"] .brow{transform:translateY(2px)}
+.character[data-expression="curious"] .brow.left{transform:translate(-2px,-8px) rotate(-8deg)}
+.character[data-expression="curious"] .brow.right{transform:translate(2px,-3px) rotate(5deg)}
+.character[data-expression="happy"] .mouth-smile{opacity:1}
+.character[data-expression="happy"] .mouth-neutral{opacity:0}
+.character[data-expression="curious"] .mouth-smile{opacity:0}
+.character[data-expression="curious"] .mouth-neutral{opacity:1}
+.character.talking .mouth-smile{opacity:0}
+.character.talking .mouth-neutral{opacity:0}
+.character.talking .mouth-talk{opacity:1}
+.mouth-talk{opacity:0;transform-origin:center;animation:talk .19s ease-in-out infinite alternate}
+.hair-front{transform-origin:top center;animation:hair 4.8s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes hair{0%,100%{transform:rotate(0)}50%{transform:rotate(1deg)}}
+@keyframes talk{from{transform:scaleY(.55)}to{transform:scaleY(1.15)}}
+@media(max-width:760px){body{padding:12px}.wrap{grid-template-columns:1fr}.stage{min-height:490px}.character{max-width:420px}.panel{padding:22px}.note{margin-top:0}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<section class="stage" aria-label="Animated AETHER character preview">
+<div class="glow"></div>
+<svg id="character" class="character" viewBox="0 0 520 610" role="img" aria-label="Original cute anime girl with long deep purple hair and bright blue eyes">
+<defs>
+ <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#514078"/><stop offset=".38" stop-color="#282044"/><stop offset=".72" stop-color="#17152d"/><stop offset="1" stop-color="#51416f"/></linearGradient>
+ <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d8c5ff"/><stop offset=".5" stop-color="#9a83d9"/><stop offset="1" stop-color="#5d4b91"/></linearGradient>
+ <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff0e9"/><stop offset="1" stop-color="#f2c9ca"/></linearGradient>
+ <linearGradient id="iris" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a9f2ff"/><stop offset=".48" stop-color="#43bde9"/><stop offset="1" stop-color="#4261c9"/></linearGradient>
+ <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f4f0ff"/><stop offset="1" stop-color="#c9c3e5"/></linearGradient>
+ <filter id="soft"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+<!-- hair behind -->
+<path d="M107 260Q55 100 170 45Q250 -4 350 35Q477 76 435 272Q470 390 424 515Q385 560 363 438L147 448Q116 560 82 483Q54 380 107 260Z" fill="url(#hair)"/>
+<path d="M119 188Q78 90 172 48Q109 128 140 245Q94 354 111 478Q70 418 87 310Z" fill="#7862a6" opacity=".55"/>
+<path d="M365 63Q462 120 416 278Q466 388 410 499Q429 366 384 268Q420 137 365 63Z" fill="#7660a5" opacity=".48"/>
+<!-- shoulders -->
+<path d="M116 535Q137 465 207 450L313 450Q390 464 414 535L451 610H70Z" fill="url(#shirt)"/>
+<path d="M207 449Q260 486 313 449L328 610H190Z" fill="#e5def4"/>
+<!-- neck -->
+<path d="M220 397H300V485Q261 520 220 485Z" fill="url(#skin)"/>
+<!-- ears -->
+<ellipse cx="151" cy="287" rx="27" ry="43" fill="#f3c9c9"/><ellipse cx="369" cy="287" rx="27" ry="43" fill="#f3c9c9"/>
+<!-- face -->
+<path d="M148 185Q153 89 260 85Q370 88 373 190L359 322Q348 408 260 435Q173 409 160 323Z" fill="url(#skin)"/>
+<path d="M148 267Q130 180 174 119Q212 62 295 82Q386 90 383 208Q367 175 349 158Q303 174 261 151Q216 185 164 182Z" fill="url(#hair)"/>
+<!-- face blush -->
+<ellipse cx="190" cy="331" rx="34" ry="14" fill="#f29ba9" opacity=".22" filter="url(#soft)"/>
+<ellipse cx="330" cy="331" rx="34" ry="14" fill="#f29ba9" opacity=".22" filter="url(#soft)"/>
+<!-- eyebrows -->
+<path class="brow left" d="M178 238Q207 218 235 236" fill="none" stroke="#5a4569" stroke-width="7" stroke-linecap="round"/>
+<path class="brow right" d="M285 236Q315 218 343 238" fill="none" stroke="#5a4569" stroke-width="7" stroke-linecap="round"/>
+<!-- eyes -->
+<g class="eye" id="eyeLeft"><path d="M168 273Q201 235 239 272Q235 319 203 321Q173 317 168 273Z" fill="#fff"/><ellipse cx="205" cy="281" rx="21" ry="31" fill="url(#iris)"/><ellipse cx="205" cy="286" rx="11" ry="20" fill="#253c87"/><circle cx="197" cy="265" r="9" fill="#fff"/><circle cx="215" cy="292" r="5" fill="#fff"/><path d="M166 274Q201 231 240 271" fill="none" stroke="#352943" stroke-width="8" stroke-linecap="round"/></g>
+<g class="eye" id="eyeRight"><path d="M281 272Q319 235 352 273Q347 317 317 321Q285 319 281 272Z" fill="#fff"/><ellipse cx="318" cy="281" rx="21" ry="31" fill="url(#iris)"/><ellipse cx="318" cy="286" rx="11" ry="20" fill="#253c87"/><circle cx="310" cy="265" r="9" fill="#fff"/><circle cx="328" cy="292" r="5" fill="#fff"/><path d="M280 271Q319 231 354 274" fill="none" stroke="#352943" stroke-width="8" stroke-linecap="round"/></g>
+<!-- nose -->
+<path d="M259 302Q254 316 262 318" fill="none" stroke="#d99fa8" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+<!-- mouth -->
+<path class="mouth mouth-smile" d="M226 356Q260 382 294 356Q286 394 260 394Q235 391 226 356Z" fill="#d96f8d"/>
+<path class="mouth mouth-neutral" d="M240 370Q260 376 280 369" fill="none" stroke="#c86f87" stroke-width="5" stroke-linecap="round"/>
+<ellipse class="mouth mouth-talk" cx="260" cy="373" rx="16" ry="19" fill="#9d456e"/>
+<!-- hair front + bangs -->
+<g class="hair-front">
+ <path d="M135 215Q109 84 198 39Q269 4 345 49Q407 92 382 216Q363 175 344 143Q319 178 287 184Q310 132 294 104Q269 159 235 180Q246 130 229 91Q213 166 174 194Q159 210 135 215Z" fill="url(#hair)"/>
+ <path d="M157 150Q169 77 226 52Q196 94 193 155Q179 190 158 205" fill="none" stroke="url(#shine)" stroke-width="9" stroke-linecap="round" opacity=".7"/>
+ <path d="M310 58Q367 88 362 164" fill="none" stroke="#7966a6" stroke-width="7" stroke-linecap="round" opacity=".6"/>
+ <path d="M145 209Q120 311 148 433Q117 390 115 306Q116 242 145 209Z" fill="#27203f"/>
+ <path d="M371 207Q405 305 374 439Q414 382 403 291Q397 235 371 207Z" fill="#211a39"/>
+</g>
+<!-- choker -->
+<path d="M220 454Q260 468 300 454L305 477Q260 493 215 477Z" fill="#a9a5d8"/>
+<circle cx="260" cy="481" r="7" fill="#d9f3ff"/>
+</svg>
+</section>
+<aside class="panel">
+<div class="kicker">AETHER · CHARACTER LAB</div>
+<h1>Meet your AETHER</h1>
+<p>A cute, expressive anime-style companion concept inspired by your reference: deep purple hair, sparkling blue eyes and a soft, friendly smile.</p>
+<span class="pill">Preview 01 · original concept</span>
+<div>
+ <div class="kicker" style="margin-bottom:10px">Try her expressions</div>
+ <div class="controls">
+  <button data-expression="calm" aria-pressed="true">Calm</button>
+  <button data-expression="happy" aria-pressed="false">Cute smile ✨</button>
+  <button data-expression="curious" aria-pressed="false">Curious</button>
+  <button id="blink">Blink</button>
+  <button class="primary" id="talk" aria-pressed="false">▶ Start talking animation</button>
+ </div>
+</div>
+<p id="status" aria-live="polite">Expression: calm · Idle animation active</p>
+<div class="note">This is a first visual prototype made with lightweight SVG/CSS animations, not a rigged Live2D model yet. Next we'll replace the prototype art with a properly layered and rigged character, then test it in AETHER's separate preview.</div>
+</aside>
+</main>
+<script>
+const character=document.getElementById('character');
+const status=document.getElementById('status');
+const talk=document.getElementById('talk');
+let talking=false;
+function blink(){character.classList.add('blink');setTimeout(()=>character.classList.remove('blink'),170);}
+document.querySelectorAll('[data-expression]').forEach(button=>button.addEventListener('click',()=>{
+ character.dataset.expression=button.dataset.expression;
+ document.querySelectorAll('[data-expression]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+ status.textContent='Expression: '+button.dataset.expression+' · Idle animation active';
+}));
+document.getElementById('blink').addEventListener('click',()=>{blink();status.textContent='Blink animation triggered';});
+talk.addEventListener('click',()=>{
+ talking=!talking;character.classList.toggle('talking',talking);
+ talk.setAttribute('aria-pressed',String(talking));
+ talk.textContent=talking?'Ⅱ Stop talking animation':'▶ Start talking animation';
+ status.textContent=talking?'Talking animation active · mouth movement preview':'Talking animation stopped';
+});
+let nextBlink;
+function scheduleBlink(){const delay=2600+Math.random()*2600;nextBlink=setTimeout(()=>{if(!talking)blink();scheduleBlink();},delay);}
+scheduleBlink();
+</script>
+</body>
+</html>
