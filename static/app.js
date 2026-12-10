@@ -154,7 +154,9 @@ input.addEventListener('input',()=>{input.style.height='auto';input.style.height
 const voiceButton=document.getElementById('voice-input');
 const voiceStatus=document.getElementById('voice-status');
 const SpeechRecognitionAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
-const standaloneMode=window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true;
+// App detection lives only in /static/app-mode.js. Voice input is for the website, not the app.
+const nativeApp=window.AETHER_APP===true||document.documentElement.classList.contains('is-app');
+if(nativeApp){voiceButton?.remove();voiceStatus?.remove();}
 let voiceRecognition=null,voiceBaseText='',voiceLastError='',voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceTimer=null,voiceBusy=false;
 function setVoiceStatus(message){if(voiceStatus)voiceStatus.textContent=message||'';}
 function setVoiceListening(listening){
@@ -240,7 +242,7 @@ async function startRecorderVoice(){
       }else{
         setVoiceStatus('Microphone permission was not granted to this app context · reopen AETHER in Chrome and allow the prompt');
       }
-      console.warn('AETHER microphone access rejected', {name, permission, secureContext:window.isSecureContext, standalone:standaloneMode, origin:location.origin});
+      console.warn('AETHER microphone access rejected', {name, permission, secureContext:window.isSecureContext, origin:location.origin});
     }else if(name==='NotFoundError'||name==='DevicesNotFoundError'){
       setVoiceStatus('No microphone was found on this device');
     }else if(name==='NotReadableError'||name==='TrackStartError'){
@@ -252,7 +254,7 @@ async function startRecorderVoice(){
     }
   }
 }
-if(SpeechRecognitionAPI){
+if(!nativeApp&&SpeechRecognitionAPI){
   voiceRecognition=new SpeechRecognitionAPI();
   voiceRecognition.lang=navigator.language||'en-IN';
   voiceRecognition.continuous=false;
@@ -278,14 +280,13 @@ if(SpeechRecognitionAPI){
   };
   voiceRecognition.onerror=event=>{
     voiceLastError=event.error||'unknown';
-    if(['not-allowed','service-not-allowed'].includes(voiceLastError)&&!standaloneMode){
+    if(['not-allowed','service-not-allowed'].includes(voiceLastError)){
       setVoiceStatus('Speech recognition unavailable · switching to audio recording…');
       startRecorderVoice();
       return;
     }
-    const messages={'not-allowed':'Speech recognition blocked · switching to audio recording…','service-not-allowed':'Speech service unavailable · switching to audio recording…','no-speech':'No speech detected · tap the mic to try again','audio-capture':'No microphone detected','network':'Speech recognition network error · try again'};
+    const messages={'no-speech':'No speech detected · tap the mic to try again','audio-capture':'No microphone detected','network':'Speech recognition network error · try again'};
     setVoiceStatus(messages[voiceLastError]||'Voice input error · please try again');
-    if(['not-allowed','service-not-allowed'].includes(voiceLastError)&&standaloneMode)startRecorderVoice();
   };
   voiceRecognition.onend=()=>{
     if(voiceRecorder?.state==='recording')return;
@@ -294,9 +295,8 @@ if(SpeechRecognitionAPI){
   };
 }
 voiceButton?.addEventListener('click',()=>{
-  if(voiceBusy)return;
+  if(nativeApp||voiceBusy)return;
   if(voiceRecorder?.state==='recording'){voiceRecorder.stop();return;}
-  if(standaloneMode){voiceBaseText=input.value.trimEnd();startRecorderVoice();return;}
   if(voiceRecognition){
     try{setVoiceStatus('Starting microphone…');voiceRecognition.start();}
     catch(error){voiceBaseText=input.value.trimEnd();startRecorderVoice();}
