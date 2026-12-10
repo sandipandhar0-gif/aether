@@ -1,0 +1,1 @@
+Render auto-deploy check. Pushed 2026-12-10 by Buffy. Safe to delete.
