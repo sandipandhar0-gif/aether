@@ -3,6 +3,10 @@ services:
     name: aether-web
     runtime: docker
     plan: free
+    # Deploy on every push to the linked branch (main), so the Android app
+    # (which loads this site) gets interface fixes without a manual step.
+    branch: main
+    autoDeployTrigger: commit
     healthCheckPath: /
     envVars:
       - key: DATABASE_URL
