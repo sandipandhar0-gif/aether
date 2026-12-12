@@ -1,5 +1,5 @@
-const CACHE='aether-shell-v36';
-const SHELL=['/','/static/style.css?v=42','/static/app-mode.js?v=1','/static/app.js?v=27','/static/manifest.webmanifest','/static/aether-icon.svg'];
+const CACHE='aether-shell-v37';
+const SHELL=['/','/static/style.css?v=43','/static/app-mode.js?v=1','/static/app.js?v=27','/static/talk.js?v=1','/static/manifest.webmanifest','/static/aether-icon.svg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
