@@ -565,17 +565,35 @@ def recall(query, profile_id, limit=8):
 
 def _request_model(model, contents, system_instruction, temperature, max_output_tokens, web_search=False):
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    payload={"contents":contents,"generationConfig":{"temperature":temperature,"maxOutputTokens":max_output_tokens}}
-    if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
-    if web_search: payload["tools"]=[{"googleSearch":{}}]
-    request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
-    with urllib.request.urlopen(request, timeout=45) as response: result=json.loads(response.read().decode())
-    candidates=result.get("candidates") or []
-    if not candidates: raise RuntimeError("Gemini returned no response candidate.")
-    candidate=candidates[0]
-    parts=candidate.get("content",{}).get("parts",[])
-    answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
-    if not answer.strip(): raise RuntimeError("Gemini returned an empty response.")
+    def _post(budget, direct=False):
+        generation={"temperature":temperature,"maxOutputTokens":budget}
+        # direct=True disables thinking — used for the empty-response retry when
+        # a thinking model burns the whole token budget before emitting visible
+        # text (seen in production as "Gemini returned an empty response").
+        if direct: generation["thinkingConfig"]={"thinkingBudget":0}
+        payload={"contents":contents,"generationConfig":generation}
+        if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
+        if web_search: payload["tools"]=[{"googleSearch":{}}]
+        request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
+        with urllib.request.urlopen(request, timeout=45) as response:
+            return json.loads(response.read().decode()), payload
+    def _extract(result):
+        candidates=result.get("candidates") or []
+        if not candidates:
+            raise RuntimeError("Gemini returned no response candidate (promptFeedback="+json.dumps(result.get("promptFeedback") or {})[:200]+")")
+        candidate=candidates[0]
+        parts=(candidate.get("content") or {}).get("parts") or []
+        answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
+        return candidate, parts, answer
+    result, _ = _post(max_output_tokens)
+    candidate, parts, answer = _extract(result)
+    if not answer.strip():
+        # One direct (thinking-off) retry with a larger budget before giving up.
+        result, _ = _post(max(4096, int(max_output_tokens)), direct=True)
+        candidate, parts, answer = _extract(result)
+        if not answer.strip():
+            raise RuntimeError("Gemini returned an empty response (finishReason=%s, parts=%d, promptFeedback=%s)"
+                               % (candidate.get("finishReason"), len(parts), json.dumps(result.get("promptFeedback") or {})[:160]))
     sources=[]
     if web_search:
         chunks=(candidate.get("groundingMetadata") or {}).get("groundingChunks") or []
@@ -649,7 +667,7 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                     try:
                         return (_plain_answer(model), []) if with_sources else _plain_answer(model)
                     except Exception as plain_exc:
-                        last_error=f"Web search unavailable; plain Gemini retry failed: {str(plain_exc)[:250]}"
+                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
                         break
                 if exc.code not in (429,500,502,503,504): raise RuntimeError(last_error)
                 if attempt==0 and model==FALLBACK_MODELS[0]: time.sleep(1.5)
@@ -659,7 +677,7 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                     try:
                         return (_plain_answer(model), []) if with_sources else _plain_answer(model)
                     except Exception as plain_exc:
-                        last_error=f"Web search unavailable; plain retry failed: {str(plain_exc)[:250]}"
+                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
                 break
             except RuntimeError as exc:
                 # _request_model-level failures (no candidate / empty response)
@@ -669,7 +687,7 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                     try:
                         return (_plain_answer(model), []) if with_sources else _plain_answer(model)
                     except Exception as plain_exc:
-                        last_error=f"Web search unavailable; plain retry failed: {str(plain_exc)[:250]}"
+                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
                         break
                 break
     raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))

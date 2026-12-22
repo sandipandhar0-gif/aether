@@ -5,6 +5,7 @@ in kolkata") hit a grounding error (403 / no-candidate / connection) and the
 retry chain bypassed the plain-answer fallback, surfacing a hard 502.
 """
 import io
+import json
 import unittest
 import urllib.error
 from unittest.mock import patch
@@ -12,6 +13,20 @@ from unittest.mock import patch
 import main
 
 NOTE = "Google Search grounding was unavailable"
+
+
+class FakeResp:
+    def __init__(self, data):
+        self._d = data
+
+    def read(self):
+        return json.dumps(self._d).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
 
 
 def http_error(code, message="boom"):
@@ -95,6 +110,67 @@ class GeminiFallbackTests(unittest.TestCase):
         self.assertEqual(text, "grounded answer")
         self.assertEqual(len(sources), 1)
         self.assertNotIn(NOTE, text)
+
+
+class RequestModelEmptyRetryTests(unittest.TestCase):
+    """Production: plain Gemini returned empty text (thinking model burning
+    the 1200-token budget). _request_model must retry direct with a larger
+    budget, and surface diagnostics if it still fails."""
+
+    def setUp(self):
+        self._key = main.GEMINI_API_KEY
+        main.GEMINI_API_KEY = "test-key"
+
+    def tearDown(self):
+        main.GEMINI_API_KEY = self._key
+
+    def test_empty_response_retries_direct_with_larger_budget(self):
+        first = {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
+        second = {"candidates": [{"content": {"parts": [{"text": "hello there"}]}, "finishReason": "STOP"}]}
+        payloads = []
+
+        def fake_urlopen(request, timeout=None):
+            payloads.append(json.loads(request.data.decode()))
+            return FakeResp(first if len(payloads) == 1 else second)
+
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            text, sources = main._request_model(
+                "m", [{"role": "user", "parts": [{"text": "q"}]}], None, 0.7, 1200, False)
+        self.assertEqual(text, "hello there")
+        self.assertEqual(sources, [])
+        self.assertEqual(len(payloads), 2)
+        gen2 = payloads[1]["generationConfig"]
+        self.assertGreaterEqual(gen2["maxOutputTokens"], 4096)
+        self.assertEqual(gen2["thinkingConfig"], {"thinkingBudget": 0})
+
+    def test_still_empty_raises_diagnostics(self):
+        empty = {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
+
+        with patch.object(main.urllib.request, "urlopen",
+                          side_effect=lambda *a, **k: FakeResp(empty)):
+            with self.assertRaises(RuntimeError) as ctx:
+                main._request_model(
+                    "m", [{"role": "user", "parts": [{"text": "q"}]}], None, 0.7, 1200, False)
+        msg = str(ctx.exception)
+        self.assertIn("empty response", msg)
+        self.assertIn("finishReason=MAX_TOKENS", msg)
+
+    def test_search_and_plain_errors_both_survive_in_log(self):
+        # The original incident's log masked the search error behind the plain
+        # failure; both must appear so one Render log line diagnoses everything.
+        def fake(model, contents, system, temp, tokens, web_search=False):
+            if web_search:
+                raise http_error(403, "Search grounding is not enabled")
+            raise RuntimeError("Gemini returned an empty response.")
+
+        with patch.object(main, "_request_model", side_effect=fake):
+            with self.assertRaises(RuntimeError) as ctx:
+                main.gemini([{"role": "user", "parts": [{"text": "weather"}]}],
+                            web_search=True, with_sources=True)
+        msg = str(ctx.exception)
+        self.assertIn("Gemini HTTP 403", msg)
+        self.assertIn("empty response", msg)
+        self.assertIn("Models tried", msg)
 
 
 if __name__ == "__main__":
