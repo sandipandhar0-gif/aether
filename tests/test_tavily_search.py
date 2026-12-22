@@ -57,6 +57,7 @@ class TavilySearchUnitTests(unittest.TestCase):
 
         def fake_urlopen(request, timeout=None):
             captured["payload"] = json.loads(request.data.decode())
+            captured["headers"] = dict(request.header_items())
             captured["timeout"] = timeout
             return FakeResp(TAVILY_OK)
 
@@ -67,11 +68,18 @@ class TavilySearchUnitTests(unittest.TestCase):
                          ["https://wx.example/kol", "https://wx.example/week"])
         self.assertEqual(hits[0]["title"], "Kolkata weather today")
         self.assertEqual(hits[0]["content"], "31C, humid")
-        # request shape
+        # request shape: key sent both in body and Bearer header
         self.assertEqual(captured["payload"]["api_key"], "tvly-test-key")
         self.assertEqual(captured["payload"]["query"], "weather kolkata")
         self.assertEqual(captured["payload"]["max_results"], 6)
+        self.assertEqual(captured["headers"].get("Authorization"), "Bearer tvly-test-key")
         self.assertEqual(captured["timeout"], 15)
+
+    def test_blank_query_raises_without_http(self):
+        with patch.object(main.urllib.request, "urlopen",
+                          side_effect=AssertionError("must not call Tavily with a blank query")):
+            with self.assertRaises(RuntimeError):
+                main.tavily_search("   ")
 
     def test_no_results_raises(self):
         with patch.object(main.urllib.request, "urlopen",
