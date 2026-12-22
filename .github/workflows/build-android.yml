@@ -14,7 +14,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -40,7 +40,7 @@ jobs:
 
       - name: Validate deployment URL
         env:
-          AETHER_WEB_URL: ${{ inputs.aether_web_url || 'https://aether-web-st0b.onrender.com' }}
+          AETHER_WEB_URL: ${{ inputs.aether_web_url || vars.AETHER_WEB_URL || 'https://aether-web-st0b.onrender.com' }}
         run: |
           node -e "const u=new URL(process.env.AETHER_WEB_URL); if(u.protocol!=='https:') process.exit(1); console.log('Using HTTPS AETHER deployment:',u.origin)"
 
@@ -49,7 +49,7 @@ jobs:
 
       - name: Sync Capacitor Android project
         env:
-          AETHER_WEB_URL: ${{ inputs.aether_web_url || 'https://aether-web-st0b.onrender.com' }}
+          AETHER_WEB_URL: ${{ inputs.aether_web_url || vars.AETHER_WEB_URL || 'https://aether-web-st0b.onrender.com' }}
         run: npx cap sync android
 
       - name: Build debug APK
@@ -63,12 +63,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Publish public GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create v1.1.0 android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "AETHER Android v1.1.0" \
-            --notes "Android build with the new app detection: the voice input button stays hidden inside the app and works on the website. Download the APK below and install it on your Android device." \
-            --latest

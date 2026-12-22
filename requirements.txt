@@ -1,4 +1,4 @@
-fastapi
-uvicorn
-psycopg[binary]
-python-dotenv
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4

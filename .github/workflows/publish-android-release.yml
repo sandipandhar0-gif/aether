@@ -1,10 +1,16 @@
 name: Publish AETHER Android Release
 
+# Releases are published deliberately from the Actions tab (choose a version
+# tag like v1.2.0) instead of automatically on every workflow-file push, which
+# previously produced competing fixed tags (v1.0.0 vs v1.1.0) as "latest".
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/publish-android-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to publish (e.g. v1.2.0)"
+        required: true
+        default: "v1.1.0"
+        type: string
 
 permissions:
   contents: write
@@ -36,7 +42,7 @@ jobs:
 
       - name: Sync Capacitor Android project
         env:
-          AETHER_WEB_URL: https://aether-web-st0b.onrender.com
+          AETHER_WEB_URL: ${{ vars.AETHER_WEB_URL || 'https://aether-web-st0b.onrender.com' }}
         run: npx cap sync android
 
       - name: Build debug APK
@@ -46,8 +52,8 @@ jobs:
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: AETHER v1.0.0
+          tag_name: ${{ inputs.version }}
+          name: AETHER Android ${{ inputs.version }}
           generate_release_notes: true
           make_latest: true
           files: android/app/build/outputs/apk/debug/app-debug.apk

@@ -15,6 +15,7 @@ android/**/build/
 android/captures/
 *.jks
 *.keystore
+*.apk
 .DS_Store
 .idea/
-*.logaether-android-v1.1.0-debug.apk
+*.log

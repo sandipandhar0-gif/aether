@@ -43,4 +43,15 @@ This workflow creates a debug APK for testing and personal sharing. It is not a 
 - Web dependencies: `npm ci`
 - Android sync: `npm run android:sync`
 
-The backend needs `DATABASE_URL` and `GEMINI_API_KEY` in a local `.env` file for local use.
+The backend needs `DATABASE_URL` and `GEMINI_API_KEY` in a local `.env` file for local use — copy `.env.example` and fill in the values.
+
+### Tests
+
+- Unit tests (no database needed): `python -m unittest discover -s tests -v`
+- Account-isolation integration test (needs a live PostgreSQL and `httpx`): `python aether_auth_isolation_test.py`
+- Browser JS syntax: `node --check static/app.js` (CI also checks `talk.js`, `app-mode.js`, `sw.js`)
+
+### Health endpoints
+
+- `GET /healthz` — liveness: the process is serving (used by the Docker `HEALTHCHECK`).
+- `GET /readyz` — readiness: the database is reachable (Render `healthCheckPath`).
