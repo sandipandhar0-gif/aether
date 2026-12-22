@@ -19,6 +19,7 @@ STATIC_DIR = BASE_DIR / "static"
 load_dotenv(BASE_DIR / ".env", override=True)
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
 @asynccontextmanager
@@ -642,9 +643,59 @@ def _should_search_web(text):
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
 
+def tavily_search(query, max_results=6):
+    """External web search via Tavily — keeps search on its own free quota
+    (1,000/month) instead of Gemini's. Raises on any failure so callers can
+    fall back to Google grounding."""
+    if not TAVILY_API_KEY: raise RuntimeError("TAVILY_API_KEY is not set")
+    payload={"query":str(query)[:800],"max_results":max_results,"api_key":TAVILY_API_KEY,
+             "include_answer":False,"include_raw_content":False}
+    request=urllib.request.Request("https://api.tavily.com/search",
+                                   data=json.dumps(payload).encode(),
+                                   headers={"Content-Type":"application/json"},method="POST")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        result=json.loads(response.read().decode())
+    hits=[]; seen=set()
+    for item in (result.get("results") or [])[:max_results]:
+        if not isinstance(item,dict): continue
+        url=item.get("url"); title=item.get("title") or ""
+        if isinstance(url,str) and url.startswith(("http://","https://")) and url not in seen:
+            seen.add(url)
+            hits.append({"title":(title or url)[:200],"url":url,"content":str(item.get("content") or "")[:600]})
+    if not hits: raise RuntimeError("Tavily returned no usable results")
+    return hits
+
+def _last_user_text(contents):
+    for item in reversed(contents or []):
+        if isinstance(item,dict) and item.get("role")=="user":
+            for part in item.get("parts") or []:
+                if isinstance(part,dict) and part.get("text"):
+                    return str(part["text"])
+    return ""
+
+def _tavily_context(hits):
+    lines=["Live web search results (fetched just now). Use them as evidence for your answer; cite them and do not invent sources beyond these:"]
+    for i,h in enumerate(hits,1):
+        lines.append(f"{i}. {h['title']} — {h['url']}")
+        if h.get("content"): lines.append(f"   {h['content']}")
+    return "\n".join(lines)
+
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False, with_sources=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
     tried=[]; last_error=None
+    external_sources=None
+    if web_search and TAVILY_API_KEY:
+        # Preferred path: search with Tavily (separate free quota), inject the
+        # results into the prompt, and answer with a plain Gemini call. On any
+        # Tavily failure, fall through to Google grounding below.
+        try:
+            hits=tavily_search(_last_user_text(contents))
+            system_instruction=(system_instruction or "")+"\n\n"+_tavily_context(hits)
+            external_sources=[{"title":h["title"],"url":h["url"]} for h in hits]
+            web_search=False
+        except Exception as exc:
+            logger.warning("Tavily search failed; falling back to grounding: %s", str(exc)[:200])
+            external_sources=None
     def _plain_answer(model):
         # Grounding failed for any reason: still answer without search so a
         # search-intent message never turns into a hard chat failure.
@@ -655,6 +706,7 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
         for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
             try:
                 text, sources = _request_model(model,contents,system_instruction,temperature,max_output_tokens,web_search)
+                if external_sources is not None: sources=external_sources
                 return (text, sources) if with_sources else text
             except urllib.error.HTTPError as exc:
                 body=exc.read().decode("utf-8",errors="replace")
@@ -736,7 +788,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
-    if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+    if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False
     try:
         if web_search:
@@ -791,7 +843,7 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user)
     if web_search:
-        system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+        system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False
     try:
         if web_search:
