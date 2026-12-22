@@ -1,14 +1,17 @@
 from fastapi import FastAPI, Header, HTTPException, Request, Response, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
-import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, time, hashlib, hmac, secrets, base64, uuid
+import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, urllib.parse, time, hashlib, hmac, secrets, base64, uuid, logging
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 from pathlib import Path
+
+logger = logging.getLogger("aether")
 
 BASE_DIR = Path(__file__).resolve().parent
 DB = BASE_DIR / "aether.db"
@@ -18,10 +21,36 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
-app = FastAPI(title="AETHER 0.5")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Schema setup and the one-time migration run at startup instead of import
+    # time, so the module stays importable (and testable) without a live DB.
+    init_db()
+    migrate_old_database()
+    _prune_expired_sessions()
+    yield
+
+app = FastAPI(title="AETHER 0.7.9", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Memory extraction must never delay the user's chat response.
 _MEMORY_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aether-memory")
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+@app.middleware("http")
+async def csrf_origin_check(request: Request, call_next):
+    # CSRF defense: reject unsafe browser requests whose Origin header does not
+    # match this host. Requests without an Origin header (non-browser clients)
+    # are unaffected, and the SameSite=strict auth cookie already blocks the
+    # classic cross-site form attack.
+    if request.method in _UNSAFE_METHODS:
+        origin = request.headers.get("origin", "")
+        if origin:
+            origin_host = urllib.parse.urlparse(origin).netloc
+            host = request.headers.get("host", "")
+            if not origin_host or origin_host not in {host, request.url.hostname}:
+                return JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)
+    return await call_next(request)
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
@@ -79,7 +108,7 @@ def init_db():
 
 def migrate_old_database():
     if not DB.exists():
-        print("No old SQLite database found. Skipping migration.")
+        logger.info("No old SQLite database found. Skipping migration.")
         return
     migration_key = "sqlite_to_postgres_v1"
     with sqlite3.connect(str(DB)) as old:
@@ -88,24 +117,30 @@ def migrate_old_database():
         old_memories = [dict(row) for row in old.execute("SELECT text, created FROM memories ORDER BY id").fetchall()]
     with conn() as c:
         if c.execute("SELECT migration_key FROM schema_migrations WHERE migration_key=%s", (migration_key,)).fetchone():
-            print("Old database migration already completed.")
+            logger.info("Old database migration already completed.")
             return
         for item in old_messages:
             c.execute("INSERT INTO messages (role, content, created) VALUES (%s,%s,%s)", (item["role"], item["content"], item["created"]))
         for item in old_memories:
             c.execute("INSERT INTO memories (text, created) VALUES (%s,%s) ON CONFLICT (text) DO NOTHING", (item["text"], item["created"]))
         c.execute("INSERT INTO schema_migrations (migration_key, created) VALUES (%s,%s)", (migration_key, datetime.now().isoformat(timespec="seconds")))
-    print(f"Migration complete: {len(old_messages)} messages, {len(old_memories)} memories processed.")
+    logger.info("Migration complete: %s messages, %s memories processed.", len(old_messages), len(old_memories))
 
-init_db()
-migrate_old_database()
+def _prune_expired_sessions():
+    if not DATABASE_URL:
+        return
+    try:
+        with conn() as c:
+            c.execute("DELETE FROM sessions WHERE expires < %s", (time.time(),))
+    except Exception as exc:
+        logger.warning("Could not prune expired sessions: %s", str(exc)[:160])
 
 class Msg(BaseModel):
-    content: str
-    chat_id: str | None = None
+    content: str = Field(max_length=8000)
+    chat_id: str | None = Field(default=None, max_length=80)
 
 class RegenerateMsg(BaseModel):
-    chat_id: str
+    chat_id: str = Field(max_length=80)
 
 class PersonalitySettings(BaseModel):
     tone: Literal["balanced", "casual", "focused"] = "balanced"
@@ -114,7 +149,7 @@ class PersonalitySettings(BaseModel):
     response_length: Literal["balanced", "short", "detailed"] = "balanced"
 
 class ChatUpdate(BaseModel):
-    title: str | None = None
+    title: str | None = Field(default=None, max_length=200)
     is_pinned: bool | None = None
 
 
@@ -167,21 +202,46 @@ def _clear_session(request: Request, response: Response):
     response.delete_cookie(AUTH_COOKIE, path="/", httponly=True, samesite="strict", secure=os.getenv("AETHER_COOKIE_SECURE", "0") == "1")
 
 class AuthInput(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=128)
 
 
-_AUTH_ATTEMPTS = {}
-def _check_auth_attempt(key):
-    now=time.time(); recent=[t for t in _AUTH_ATTEMPTS.get(key,[]) if now-t<600]
-    if len(recent)>=8: raise HTTPException(status_code=429, detail="Too many attempts. Please wait 10 minutes.")
-    recent.append(now); _AUTH_ATTEMPTS[key]=recent
+_RATE_HITS = {}
+_RATE_LIMIT_MESSAGE = "Too many requests. Please wait a moment and try again."
+
+def _rate_limit(key, limit, window, message=None):
+    """Sliding-window limiter shared by auth and AI endpoints.
+
+    Stored keys are pruned lazily so the table cannot grow without bound even
+    when callers hit the limiter with many distinct keys.
+    """
+    now = time.time()
+    if len(_RATE_HITS) > 5000:
+        for stale in [k for k, hits in _RATE_HITS.items() if not hits or now - max(hits) >= 600]:
+            _RATE_HITS.pop(stale, None)
+        while len(_RATE_HITS) > 5000:
+            _RATE_HITS.pop(next(iter(_RATE_HITS)))
+    hits = [t for t in _RATE_HITS.get(key, []) if now - t < window]
+    if len(hits) >= limit:
+        raise HTTPException(status_code=429, detail=message or _RATE_LIMIT_MESSAGE)
+    hits.append(now)
+    _RATE_HITS[key] = hits
+
+def _client_key(request):
+    return request.client.host if request is not None and request.client else "unknown"
+
+def _check_auth_attempt(request, action, username):
+    ip = _client_key(request)
+    # Per-IP cap stops distributed brute force; the per-account cap is scoped to
+    # the IP so one attacker cannot lock a victim out of their own username.
+    _rate_limit(f"auth-ip:{action}:{ip}", 30, 600, "Too many attempts from this device. Please wait 10 minutes.")
+    _rate_limit(f"auth-user:{action}:{username}:{ip}", 8, 600, "Too many attempts. Please wait 10 minutes.")
 
 
 @app.post("/api/auth/register")
-def register(data: AuthInput, response: Response):
+def register(data: AuthInput, response: Response, request: Request):
     username=data.username.strip().lower()
-    _check_auth_attempt("register:"+username)
+    _check_auth_attempt(request, "register", username)
     if not re.fullmatch(r"[a-z0-9_]{3,24}", username): raise HTTPException(status_code=400, detail="Username must be 3–24 characters: letters, numbers or underscore")
     if len(data.password)<10 or len(data.password)>128: raise HTTPException(status_code=400, detail="Password must be at least 10 characters")
     uid=str(uuid.uuid4())
@@ -195,12 +255,13 @@ def register(data: AuthInput, response: Response):
 
 
 @app.post("/api/auth/login")
-def login(data: AuthInput, response: Response):
+def login(data: AuthInput, response: Response, request: Request):
     username=data.username.strip().lower()
-    _check_auth_attempt("login:"+username)
+    _check_auth_attempt(request, "login", username)
     with conn() as c: row=c.execute("SELECT id,username,password_hash FROM users WHERE username=%s", (username,)).fetchone()
     if not row or not _verify_password(data.password,row["password_hash"]): raise HTTPException(status_code=401, detail="Incorrect username or password")
-    _AUTH_ATTEMPTS.pop("login:"+username, None)
+    _RATE_HITS.pop(f"auth-user:login:{username}:{_client_key(request)}", None)
+    _prune_expired_sessions()
     _set_session(response,row["id"])
     return {"id":row["id"],"username":row["username"]}
 
@@ -234,9 +295,25 @@ def current_profile(request: Request, response: Response):
 def home():
     return FileResponse(str(STATIC_DIR / "index.html"))
 
+@app.get("/healthz")
+def healthz():
+    """Liveness probe: the process is up and serving."""
+    return {"status": "ok"}
+
+@app.get("/readyz")
+def readyz():
+    """Readiness probe: the database is reachable."""
+    try:
+        with conn() as c:
+            c.execute("SELECT 1")
+    except Exception:
+        raise HTTPException(status_code=503, detail="database unavailable")
+    return {"status": "ok"}
+
 
 @app.post("/api/voice/transcribe")
 async def transcribe_voice(request: Request, pid=Depends(current_profile)):
+    _rate_limit(f"voice:{pid}:{_client_key(request)}", 20, 60)
     # Audio is processed in memory only; never write recordings to disk or chat history.
     mime_type=request.headers.get("content-type","").split(";",1)[0].strip().lower()
     allowed_types={"audio/webm","audio/ogg","audio/mp4","audio/wav","audio/mpeg","audio/aac","audio/flac"}
@@ -249,11 +326,16 @@ async def transcribe_voice(request: Request, pid=Depends(current_profile)):
     max_audio_bytes=8*1024*1024
     if declared_size>max_audio_bytes:
         raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
-    audio=await request.body()
+    # Read in chunks with a hard cap so a chunked upload (no Content-Length)
+    # cannot buffer an unbounded body in memory.
+    buf=bytearray()
+    async for chunk in request.stream():
+        buf.extend(chunk)
+        if len(buf)>max_audio_bytes:
+            raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
+    audio=bytes(buf)
     if not audio:
         raise HTTPException(status_code=400,detail="No audio was received.")
-    if len(audio)>max_audio_bytes:
-        raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
     prompt=("Transcribe the spoken audio accurately. Return only the words that were spoken, "
             "in the original language and script. Do not answer the speaker, translate, summarize, "
             "or add commentary. If no intelligible speech is present, return an empty string.")
@@ -262,7 +344,7 @@ async def transcribe_voice(request: Request, pid=Depends(current_profile)):
     try:
         transcript=gemini(contents,temperature=0.1,max_output_tokens=512).strip()
     except Exception as exc:
-        print("Voice transcription failed:",str(exc)[:200])
+        logger.error("Voice transcription failed: %s", str(exc)[:200])
         raise HTTPException(status_code=502,detail="AETHER couldn't transcribe that recording. Please try again.")
     return {"text":transcript[:4000]}
 
@@ -275,7 +357,7 @@ def list_chats(pid=Depends(current_profile)):
 
 @app.post("/api/chats")
 def create_chat(pid=Depends(current_profile)):
-    chat_id="chat-"+str(__import__("uuid").uuid4())
+    chat_id="chat-"+str(uuid.uuid4())
     now=datetime.now().isoformat(timespec="seconds")
     with conn() as c:
         c.execute("INSERT INTO chats (id,profile_id,title,created,updated) VALUES (%s,%s,%s,%s,%s)",(chat_id,pid,"New chat",now,now))
@@ -283,7 +365,7 @@ def create_chat(pid=Depends(current_profile)):
 
 @app.patch("/api/chats/{chat_id}")
 def update_chat(chat_id: str, data: ChatUpdate, pid=Depends(current_profile)):
-    changes = data.dict(exclude_unset=True)
+    changes = data.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=400, detail="No chat changes supplied")
     assignments = []
@@ -330,13 +412,14 @@ def history(chat_id: str = "", pid=Depends(current_profile)):
     with conn() as c:
         owned=c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
         if not owned: return []
-        rows=c.execute("SELECT role,content,created FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id",(pid,chat_id)).fetchall()
+        rows=c.execute("SELECT role,content,created FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 1000",(pid,chat_id)).fetchall()
+    rows.reverse()
     return [dict(row) for row in rows]
 
 @app.get("/api/memories")
 def memories(pid=Depends(current_profile)):
     with conn() as c:
-        rows = c.execute("SELECT text, created FROM memories WHERE profile_id=%s ORDER BY id DESC", (pid,)).fetchall()
+        rows = c.execute("SELECT text, created FROM memories WHERE profile_id=%s ORDER BY id DESC LIMIT 500", (pid,)).fetchall()
     return [dict(row) for row in rows]
 
 PERSONALITY_OPTIONS = {
@@ -367,7 +450,7 @@ def read_personality_settings(pid=Depends(current_profile)):
 
 @app.put("/api/personality")
 def update_personality_settings(settings: PersonalitySettings, pid=Depends(current_profile)):
-    values = settings.dict()
+    values = settings.model_dump()
     with conn() as c:
         c.execute(
             """INSERT INTO personality_settings (profile_id,tone,warmth,humor,response_length,updated)
@@ -384,14 +467,9 @@ def update_personality_settings(settings: PersonalitySettings, pid=Depends(curre
 def clear_history(pid=Depends(current_profile)):
     with conn() as c:
         c.execute("DELETE FROM messages WHERE profile_id=%s", (pid,))
+        # Chats must go too: empty chat rows would linger as invisible orphans.
+        c.execute("DELETE FROM chats WHERE profile_id=%s", (pid,))
     return {"ok": True}
-
-MEMORY_CATEGORIES = {
-    "favorite_sport": ["favorite sport", "favourite sport", "fav sport", "sports", "sport", "football", "soccer", "cricket", "basketball", "tennis"],
-    "favorite_game": ["favorite game", "favourite game", "fav game", "game", "gaming"],
-    "favorite_team": ["favorite team", "favourite team", "fav team", "team"],
-    "favorite_person": ["favorite footballer", "favourite footballer", "favorite player", "favourite player", "favorite person"],
-}
 
 def _category_for_text(text):
     low=text.lower()
@@ -460,7 +538,7 @@ def recall(query, profile_id, limit=8):
     if re.search(r"footballer|player|person|celebrity|who\s+is\s+my\s+fav|what\s+is\s+my\s+fav|what\s+is\s+my\s+(?:favorite|favourite)|who\s+is\s+my\s+(?:favorite|favourite)",q): categories.append("favorite_person")
     profile_question=bool(re.search(r"\b(?:about me|my hobbies|hobbies|interests|favorites|favourites|what do i like|what i like|know about me|my preferences|my goals)\b",q))
     with conn() as c:
-        rows=c.execute("SELECT text FROM memories WHERE profile_id=%s",(profile_id,)).fetchall()
+        rows=c.execute("SELECT text FROM memories WHERE profile_id=%s ORDER BY id DESC LIMIT 1000",(profile_id,)).fetchall()
     scored=[]
     stop={"what","whats","which","tell","about","mine","your","you","are","was","the","and","for","with","this","that","have","from","does","like","know","remember","favorite","favourite","fav","sport","sports","game","gaming","team","most","best","hobby","hobbies","interest","interests","preferences"}
     words=set(re.findall(r"[a-zA-Z0-9]{3,}",q))-stop
@@ -576,10 +654,11 @@ def store_memories(user_text, profile_id):
                 for item in items[:4]:
                     if isinstance(item,str) and 5<=len(item.strip())<=240:
                         c.execute("INSERT INTO memories (text,created,profile_id) VALUES (%s,%s,%s) ON CONFLICT (profile_id,text) DO NOTHING",(item.strip(),datetime.now().isoformat(timespec="seconds"),profile_id))
-    except Exception as exc: print("Memory extraction failed:",str(exc)[:200])
+    except Exception as exc: logger.warning("Memory extraction failed: %s", str(exc)[:200])
 
 @app.post("/api/chat")
-def chat(m: Msg, pid=Depends(current_profile)):
+def chat(m: Msg, request: Request, pid=Depends(current_profile)):
+    _rate_limit(f"chat:{pid}:{_client_key(request)}", 30, 60)
     user=m.content.strip()
     if not user: return {"reply":"","recalled":[]}
     chat_id=(m.chat_id or "").strip()
@@ -596,7 +675,7 @@ def chat(m: Msg, pid=Depends(current_profile)):
             c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(now,chat_id,pid))
     # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on Gemini.
     try: save_explicit_memories(user,pid)
-    except Exception as exc: print("Explicit memory save failed:",str(exc)[:160])
+    except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
     recalled=recall(user,pid)
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     with conn() as c:
@@ -607,7 +686,11 @@ def chat(m: Msg, pid=Depends(current_profile)):
     web_search=_should_search_web(user)
     if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     try: reply=gemini(contents,system_instruction=system,web_search=web_search)
-    except Exception as exc: reply="I couldn't get a response from my cloud AI just now. You can try again in a moment.\n\nDetails: "+str(exc)[:450]
+    except Exception as exc:
+        # Log details server-side only; never echo provider errors into chat
+        # history, where the user and future prompts would both see them.
+        logger.error("Chat completion failed: %s", str(exc)[:300])
+        reply="I couldn't get a response from my cloud AI just now. You can try again in a moment."
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
     # Run broad memory extraction in the background so a second model call
     # cannot hold up an otherwise successful chat response.
@@ -615,11 +698,12 @@ def chat(m: Msg, pid=Depends(current_profile)):
         try:
             _MEMORY_EXECUTOR.submit(store_memories,user,pid)
         except Exception as exc:
-            print("Memory extraction scheduling failed:",str(exc)[:200])
+            logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
     return {"reply":reply,"recalled":recalled}
 
 @app.post("/api/chat/regenerate")
-def regenerate_chat(m: RegenerateMsg, pid=Depends(current_profile)):
+def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_profile)):
+    _rate_limit(f"regen:{pid}:{_client_key(request)}", 20, 60)
     chat_id=(m.chat_id or "").strip()
     if not chat_id:
         raise HTTPException(status_code=400, detail="chat_id is required")
@@ -649,7 +733,7 @@ def regenerate_chat(m: RegenerateMsg, pid=Depends(current_profile)):
     try:
         reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc:
-        print("Reply regeneration failed:",str(exc)[:200])
+        logger.error("Reply regeneration failed: %s", str(exc)[:200])
         raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.")
     with conn() as c:
         updated=c.execute(

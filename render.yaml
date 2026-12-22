@@ -7,7 +7,7 @@ services:
     # (which loads this site) gets interface fixes without a manual step.
     branch: main
     autoDeployTrigger: commit
-    healthCheckPath: /
+    healthCheckPath: /readyz
     envVars:
       - key: DATABASE_URL
         fromDatabase:
