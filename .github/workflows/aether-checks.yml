@@ -6,6 +6,9 @@ on:
   push:
     branches: [main, "fix/**"]
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -42,14 +45,12 @@ jobs:
       - name: Compile Python
         run: python -m compileall -q main.py aether_auth_isolation_test.py
       - name: Check browser JavaScript syntax
-        run: node --check static/app.js
+        run: |
+          node --check static/app.js
+          node --check static/talk.js
+          node --check static/app-mode.js
+          node --check static/sw.js
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
       - name: Test account and memory isolation
         run: python aether_auth_isolation_test.py
-      - name: Test web search detection
-        run: python tests/test_web_search_detection.py
-      - name: Test conversational prompt behavior
-        run: python tests/test_conversation_prompt.py
-      - name: Test personality settings
-        run: python tests/test_personality_settings.py
-      - name: Test conversation management
-        run: python tests/test_chat_management.py
