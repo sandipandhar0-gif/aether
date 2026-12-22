@@ -87,6 +87,7 @@ def init_db():
             humor TEXT NOT NULL, response_length TEXT NOT NULL, updated TEXT NOT NULL)""")
         c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS profile_id TEXT NOT NULL DEFAULT 'default'")
         c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS chat_id TEXT")
+        c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS search_meta TEXT")
         # Preserve existing profile conversations as a single legacy chat.
         profiles=c.execute("SELECT DISTINCT profile_id FROM messages WHERE chat_id IS NULL").fetchall()
         for row in profiles:
@@ -138,6 +139,8 @@ def _prune_expired_sessions():
 class Msg(BaseModel):
     content: str = Field(max_length=8000)
     chat_id: str | None = Field(default=None, max_length=80)
+    # None = auto-detect search intent, True/False = force the toggle state.
+    web_search: bool | None = None
 
 class RegenerateMsg(BaseModel):
     chat_id: str = Field(max_length=80)
@@ -412,9 +415,16 @@ def history(chat_id: str = "", pid=Depends(current_profile)):
     with conn() as c:
         owned=c.execute("SELECT id FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
         if not owned: return []
-        rows=c.execute("SELECT role,content,created FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 1000",(pid,chat_id)).fetchall()
+        rows=c.execute("SELECT role,content,created,search_meta FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 1000",(pid,chat_id)).fetchall()
     rows.reverse()
-    return [dict(row) for row in rows]
+    history=[]
+    for row in rows:
+        item={"role":row["role"],"content":row["content"],"created":row["created"]}
+        if row.get("search_meta"):
+            try: item["search"]=json.loads(row["search_meta"])
+            except Exception: pass
+        history.append(item)
+    return history
 
 @app.get("/api/memories")
 def memories(pid=Depends(current_profile)):
@@ -566,18 +576,19 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
     parts=candidate.get("content",{}).get("parts",[])
     answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
     if not answer.strip(): raise RuntimeError("Gemini returned an empty response.")
+    sources=[]
     if web_search:
         chunks=(candidate.get("groundingMetadata") or {}).get("groundingChunks") or []
-        sources=[]; seen=set()
+        seen=set()
         for chunk in chunks:
             web=chunk.get("web") if isinstance(chunk,dict) else None
             uri=web.get("uri") if isinstance(web,dict) else None
             title=web.get("title") if isinstance(web,dict) else None
             if isinstance(uri,str) and uri.startswith(("http://","https://")) and uri not in seen:
-                seen.add(uri); sources.append((title or uri,uri))
-        if sources:
-            answer += "\n\nSources:\n" + "\n".join("- "+title+": "+uri for title,uri in sources[:6])
-    return answer.strip()
+                seen.add(uri); sources.append({"title":(title or uri)[:200],"url":uri})
+        sources=sources[:6]
+    # Sources are returned structured; callers decide how to store/render them.
+    return answer.strip(), sources
 
 def _aether_personality_prompt(settings=None):
     settings = settings or _default_personality_settings()
@@ -613,14 +624,15 @@ def _should_search_web(text):
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
 
-def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False):
+def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False, with_sources=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
     tried=[]; last_error=None
     for model in FALLBACK_MODELS:
         tried.append(model)
         for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
             try:
-                return _request_model(model,contents,system_instruction,temperature,max_output_tokens,web_search)
+                text, sources = _request_model(model,contents,system_instruction,temperature,max_output_tokens,web_search)
+                return (text, sources) if with_sources else text
             except urllib.error.HTTPError as exc:
                 body=exc.read().decode("utf-8",errors="replace")
                 try: detail=json.loads(body).get("error",{}).get("message",body)
@@ -629,8 +641,9 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                 # If Google Search grounding isn't available for this model/API, retry this request without search.
                 if web_search and exc.code in (400,404):
                     try:
-                        plain_answer=_request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
-                        return plain_answer+"\n\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
+                        plain_text, plain_sources = _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
+                        plain_text += "\n\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
+                        return (plain_text, plain_sources) if with_sources else plain_text
                     except Exception as plain_exc:
                         last_error=f"Web search unavailable; plain Gemini retry failed: {str(plain_exc)[:250]}"
                         break
@@ -660,7 +673,7 @@ def store_memories(user_text, profile_id):
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _rate_limit(f"chat:{pid}:{_client_key(request)}", 30, 60)
     user=m.content.strip()
-    if not user: return {"reply":"","recalled":[]}
+    if not user: return {"reply":"","recalled":[],"sources":[],"searched":False}
     chat_id=(m.chat_id or "").strip()
     if not chat_id: raise HTTPException(status_code=400,detail="chat_id is required")
     with conn() as c:
@@ -683,15 +696,23 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    web_search=_should_search_web(user)
+    web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
-    try: reply=gemini(contents,system_instruction=system,web_search=web_search)
+    sources=[]; searched=False
+    try:
+        if web_search:
+            reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
+            searched=True
+        else:
+            reply=gemini(contents,system_instruction=system)
     except Exception as exc:
         # Log details server-side only; never echo provider errors into chat
         # history, where the user and future prompts would both see them.
         logger.error("Chat completion failed: %s", str(exc)[:300])
         reply="I couldn't get a response from my cloud AI just now. You can try again in a moment."
-    with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id))
+        sources=[]; searched=False
+    search_meta=json.dumps({"searched":searched,"sources":sources}) if web_search else None
+    with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id,search_meta) VALUES (%s,%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id,search_meta))
     # Run broad memory extraction in the background so a second model call
     # cannot hold up an otherwise successful chat response.
     if not reply.startswith("I couldn't get a response"):
@@ -699,7 +720,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
             _MEMORY_EXECUTOR.submit(store_memories,user,pid)
         except Exception as exc:
             logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
-    return {"reply":reply,"recalled":recalled}
+    return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched}
 
 @app.post("/api/chat/regenerate")
 def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_profile)):
@@ -730,17 +751,23 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     web_search=_should_search_web(user)
     if web_search:
         system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+    sources=[]; searched=False
     try:
-        reply=gemini(contents,system_instruction=system,web_search=web_search)
+        if web_search:
+            reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
+            searched=True
+        else:
+            reply=gemini(contents,system_instruction=system)
     except Exception as exc:
         logger.error("Reply regeneration failed: %s", str(exc)[:200])
         raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.")
+    search_meta=json.dumps({"searched":searched,"sources":sources}) if web_search else None
     with conn() as c:
         updated=c.execute(
-            "UPDATE messages SET content=%s WHERE id=%s AND profile_id=%s AND chat_id=%s AND NOT EXISTS (SELECT 1 FROM messages newer WHERE newer.profile_id=%s AND newer.chat_id=%s AND newer.id>%s)",
-            (reply,target["id"],pid,chat_id,pid,chat_id,target["id"])
+            "UPDATE messages SET content=%s, search_meta=%s WHERE id=%s AND profile_id=%s AND chat_id=%s AND NOT EXISTS (SELECT 1 FROM messages newer WHERE newer.profile_id=%s AND newer.chat_id=%s AND newer.id>%s)",
+            (reply,search_meta,target["id"],pid,chat_id,pid,chat_id,target["id"])
         )
         if updated.rowcount != 1:
             raise HTTPException(status_code=409, detail="A newer message was sent. Please try regenerating the latest reply.")
         c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(datetime.now().isoformat(timespec="seconds"),chat_id,pid))
-    return {"reply":reply,"recalled":recalled}
+    return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched}

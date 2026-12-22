@@ -818,3 +818,17 @@ body[data-aether-mood="focused"] .orb-ring{border-color:rgba(0,240,255,.5)}
 :where(button,input,textarea,a,[tabindex]):focus-visible{outline:2px solid rgba(255,213,74,.9);outline-offset:3px}
 .conversation-action:focus-visible,.conversation-item:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 select option{background:#04121c;color:#e9fdff}
+
+/* --- Web search toggle + source chips --- */
+#web-search-btn{width:34px;height:32px;display:grid;place-items:center;border:1px solid rgba(0,240,255,.3);border-radius:6px;background:rgba(6,14,22,.85);color:#8fe9ff;font-size:14px;line-height:1;transition:background .18s,border-color .18s,box-shadow .18s,filter .18s,opacity .18s}
+#web-search-btn:hover{background:rgba(0,240,255,.14);border-color:rgba(0,240,255,.6);color:#d9feff}
+#web-search-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#web-search-btn.is-on{color:#02141f;background:linear-gradient(145deg,#00f0ff,#2f7bff);border-color:rgba(255,255,255,.3);box-shadow:0 0 16px rgba(0,240,255,.5)}
+#web-search-btn.is-on:hover{filter:brightness(1.12);background:linear-gradient(145deg,#00f0ff,#2f7bff);color:#02141f}
+#web-search-btn.is-off{opacity:.42;filter:grayscale(1);border-color:rgba(143,168,184,.25)}
+.message-sources{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.search-badge{font-family:var(--font-mono);font-size:9px;letter-spacing:1.2px;color:#7ee9ff;border:1px solid rgba(0,240,255,.35);border-radius:3px;padding:3px 7px;background:rgba(0,240,255,.08);white-space:nowrap}
+.source-chip{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid rgba(255,213,74,.35);background:rgba(255,213,74,.08);color:#ffe9a3;border-radius:3px;padding:3px 8px;font-size:10px;text-decoration:none;transition:border-color .15s,box-shadow .15s,background .15s}
+.source-chip:hover{border-color:rgba(255,213,74,.8);background:rgba(255,213,74,.16);box-shadow:0 0 12px rgba(255,213,74,.3)}
+@media(max-width:720px){#web-search-btn{min-width:42px;min-height:42px}.source-chip{max-width:160px}}
+@media(prefers-reduced-motion:reduce){#web-search-btn{transition:none}}
