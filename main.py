@@ -627,6 +627,11 @@ def _should_search_web(text):
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False, with_sources=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
     tried=[]; last_error=None
+    def _plain_answer(model):
+        # Grounding failed for any reason: still answer without search so a
+        # search-intent message never turns into a hard chat failure.
+        text, _ = _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
+        return text+"\n\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
     for model in FALLBACK_MODELS:
         tried.append(model)
         for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
@@ -638,19 +643,35 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
                 try: detail=json.loads(body).get("error",{}).get("message",body)
                 except Exception: detail=body
                 last_error=f"Gemini HTTP {exc.code}: {detail[:250]}"
-                # If Google Search grounding isn't available for this model/API, retry this request without search.
-                if web_search and exc.code in (400,404):
+                # Any grounding failure (unsupported model, Search not enabled for
+                # the key, feature quota) falls back to a plain answer first.
+                if web_search:
                     try:
-                        plain_text, plain_sources = _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
-                        plain_text += "\n\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
-                        return (plain_text, plain_sources) if with_sources else plain_text
+                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
                     except Exception as plain_exc:
                         last_error=f"Web search unavailable; plain Gemini retry failed: {str(plain_exc)[:250]}"
                         break
                 if exc.code not in (429,500,502,503,504): raise RuntimeError(last_error)
                 if attempt==0 and model==FALLBACK_MODELS[0]: time.sleep(1.5)
             except (TimeoutError,urllib.error.URLError) as exc:
-                last_error=f"Gemini connection failed: {getattr(exc,'reason',exc)}"; break
+                last_error=f"Gemini connection failed: {getattr(exc,'reason',exc)}"
+                if web_search:
+                    try:
+                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
+                    except Exception as plain_exc:
+                        last_error=f"Web search unavailable; plain retry failed: {str(plain_exc)[:250]}"
+                break
+            except RuntimeError as exc:
+                # _request_model-level failures (no candidate / empty response)
+                # must not bypass the fallback chain.
+                last_error=str(exc)[:250]
+                if web_search:
+                    try:
+                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
+                    except Exception as plain_exc:
+                        last_error=f"Web search unavailable; plain retry failed: {str(plain_exc)[:250]}"
+                        break
+                break
     raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))
 
 def store_memories(user_text, profile_id):
@@ -702,7 +723,9 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     try:
         if web_search:
             reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
-            searched=True
+            # Badge only when we actually have chips to show (a grounding
+            # fallback returns no sources and must not claim a search).
+            searched=bool(sources)
         else:
             reply=gemini(contents,system_instruction=system)
     except Exception as exc:
@@ -755,7 +778,7 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     try:
         if web_search:
             reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
-            searched=True
+            searched=bool(sources)
         else:
             reply=gemini(contents,system_instruction=system)
     except Exception as exc:
