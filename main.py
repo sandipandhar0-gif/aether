@@ -29,9 +29,10 @@ async def lifespan(_app: FastAPI):
     init_db()
     migrate_old_database()
     _prune_expired_sessions()
+    logger.info("Web search backend: %s", "tavily (TAVILY_API_KEY loaded)" if TAVILY_API_KEY else "google grounding (no TAVILY_API_KEY set)")
     yield
 
-app = FastAPI(title="AETHER 0.7.9", lifespan=lifespan)
+app = FastAPI(title="AETHER 0.8.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Memory extraction must never delay the user's chat response.
 _MEMORY_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aether-memory")
@@ -145,6 +146,8 @@ class Msg(BaseModel):
 
 class RegenerateMsg(BaseModel):
     chat_id: str = Field(max_length=80)
+    # Mirrors the composer toggle so regenerate honors auto/on/off like send does.
+    web_search: bool | None = None
 
 class PersonalitySettings(BaseModel):
     tone: Literal["balanced", "casual", "focused"] = "balanced"
@@ -306,13 +309,14 @@ def healthz():
 
 @app.get("/readyz")
 def readyz():
-    """Readiness probe: the database is reachable."""
+    """Readiness probe: the database is reachable. Also reports which search
+    backend is active so a browser GET on /readyz can verify Tavily is loaded."""
     try:
         with conn() as c:
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    return {"status": "ok"}
+    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "google-grounding"}
 
 
 @app.post("/api/voice/transcribe")
@@ -648,11 +652,17 @@ def tavily_search(query, max_results=6):
     (1,000/month) instead of Gemini's. Raises on any failure so callers can
     fall back to Google grounding."""
     if not TAVILY_API_KEY: raise RuntimeError("TAVILY_API_KEY is not set")
-    payload={"query":str(query)[:800],"max_results":max_results,"api_key":TAVILY_API_KEY,
+    query=str(query).strip()
+    if not query: raise RuntimeError("Empty search query")
+    payload={"query":query[:800],"max_results":max_results,"api_key":TAVILY_API_KEY,
              "include_answer":False,"include_raw_content":False}
     request=urllib.request.Request("https://api.tavily.com/search",
                                    data=json.dumps(payload).encode(),
-                                   headers={"Content-Type":"application/json"},method="POST")
+                                   headers={"Content-Type":"application/json",
+                                            # Tavily accepts the key in the body and/or as a
+                                            # Bearer header; send both so either auth style works.
+                                            "Authorization":"Bearer "+TAVILY_API_KEY},
+                                   method="POST")
     with urllib.request.urlopen(request, timeout=15) as response:
         result=json.loads(response.read().decode())
     hits=[]; seen=set()
@@ -841,7 +851,7 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    web_search=_should_search_web(user)
+    web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
     if web_search:
         system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False

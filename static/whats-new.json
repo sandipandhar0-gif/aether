@@ -1,7 +1,7 @@
 {
-  "version": "0.7.9",
+  "version": "0.8.0",
   "title": "What's new in AETHER",
-  "subtitle": "A refreshed new-chat screen with clearer quick-start ideas.",
+  "subtitle": "Web search with clickable source chips, powered by Tavily.",
   "welcomeTitle": "Welcome to AETHER",
   "welcomeSubtitle": "A personal AI space for conversations, saved memory, and customization.",
   "welcomeItems": [
@@ -28,8 +28,16 @@
   ],
   "items": [
     {
-      "title": "A refreshed empty chat",
-      "description": "A cleaner welcome screen and new quick-start prompts for planning, brainstorming, learning, or casual conversation."
+      "title": "Web search toggle",
+      "description": "The 🌐 button in the composer cycles auto, always on, and off — force live web search for any message. Your choice is remembered."
+    },
+    {
+      "title": "Source chips",
+      "description": "Replies that searched show a 🌐 Web search badge and clickable source chips you can open in a new tab."
+    },
+    {
+      "title": "Faster, separate search quota",
+      "description": "Search now runs on Tavily's own free quota while AETHER's AI just writes the answer."
     }
   ]
 }
