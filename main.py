@@ -570,18 +570,27 @@ def recall(query, profile_id, limit=8):
 
 def _request_model(model, contents, system_instruction, temperature, max_output_tokens, web_search=False):
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    def _post(budget, direct=False):
+    def _post(budget, thinking_off=True):
+        # Thinking-off by default: thinking tokens burn output-token quota and
+        # caused the production "empty response" failures when they ate the
+        # whole budget. A model that rejects thinkingConfig gets one retry
+        # without it, so this can never hard-break a deploy.
         generation={"temperature":temperature,"maxOutputTokens":budget}
-        # direct=True disables thinking — used for the empty-response retry when
-        # a thinking model burns the whole token budget before emitting visible
-        # text (seen in production as "Gemini returned an empty response").
-        if direct: generation["thinkingConfig"]={"thinkingBudget":0}
+        if thinking_off: generation["thinkingConfig"]={"thinkingBudget":0}
         payload={"contents":contents,"generationConfig":generation}
         if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
         if web_search: payload["tools"]=[{"googleSearch":{}}]
         request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
-        with urllib.request.urlopen(request, timeout=45) as response:
-            return json.loads(response.read().decode()), payload
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                return json.loads(response.read().decode()), payload
+        except urllib.error.HTTPError as exc:
+            if thinking_off and exc.code==400:
+                body=exc.read().decode("utf-8",errors="replace")
+                if "thinking" in body.lower():
+                    return _post(budget, thinking_off=False)
+                raise RuntimeError("Gemini HTTP400: "+body[:250])
+            raise
     def _extract(result):
         candidates=result.get("candidates") or []
         if not candidates:
@@ -593,8 +602,8 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
     result, _ = _post(max_output_tokens)
     candidate, parts, answer = _extract(result)
     if not answer.strip():
-        # One direct (thinking-off) retry with a larger budget before giving up.
-        result, _ = _post(max(4096, int(max_output_tokens)), direct=True)
+        # One larger-budget retry before giving up (thinking is already off).
+        result, _ = _post(max(4096, int(max_output_tokens)))
         candidate, parts, answer = _extract(result)
         if not answer.strip():
             raise RuntimeError("Gemini returned an empty response (finishReason=%s, parts=%d, promptFeedback=%s)"
@@ -755,6 +764,9 @@ def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens
     raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))
 
 def store_memories(user_text, profile_id):
+    # Tiny messages ("yoo", "hi") rarely hold durable facts — skipping them
+    # saves a full Gemini call per message, which directly extends quota.
+    if len(str(user_text).strip())<12: return
     with conn() as c:
         existing = [row["text"] for row in c.execute("SELECT text FROM memories WHERE profile_id=%s ORDER BY id DESC LIMIT 100",(profile_id,)).fetchall()]
     existing_context = "\n".join("- "+item for item in existing) if existing else "(none)"

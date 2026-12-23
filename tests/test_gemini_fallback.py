@@ -139,9 +139,48 @@ class RequestModelEmptyRetryTests(unittest.TestCase):
         self.assertEqual(text, "hello there")
         self.assertEqual(sources, [])
         self.assertEqual(len(payloads), 2)
-        gen2 = payloads[1]["generationConfig"]
-        self.assertGreaterEqual(gen2["maxOutputTokens"], 4096)
-        self.assertEqual(gen2["thinkingConfig"], {"thinkingBudget": 0})
+        # thinking-off is now the default on EVERY call (quota burn reduction)
+        for gen in (p["generationConfig"] for p in payloads):
+            self.assertEqual(gen["thinkingConfig"], {"thinkingBudget": 0})
+        self.assertGreaterEqual(payloads[1]["generationConfig"]["maxOutputTokens"], 4096)
+
+    def test_thinking_config_rejected_strips_and_retries(self):
+        # Safety net: a model that refuses thinkingConfig must not hard-break
+        # chat — one retry without the field, with error detail preserved.
+        import io
+        import urllib.error as ue
+        calls = {"n": 0}
+
+        def fake_urlopen(request, timeout=None):
+            calls["n"] += 1
+            payload = json.loads(request.data.decode())
+            if calls["n"] == 1:
+                self.assertEqual(payload["generationConfig"]["thinkingConfig"], {"thinkingBudget": 0})
+                raise ue.HTTPError("https://x", 400, "Bad Request", {},
+                                   io.BytesIO(b'{"error":{"message":"thinkingConfig is not supported"}}'))
+            self.assertNotIn("thinkingConfig", payload["generationConfig"])
+            return FakeResp({"candidates": [{"content": {"parts": [{"text": "ok"}]},
+                                             "finishReason": "STOP"}]})
+
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            text, _ = main._request_model(
+                "m", [{"role": "user", "parts": [{"text": "q"}]}], None, 0.7, 1200, False)
+        self.assertEqual(text, "ok")
+        self.assertEqual(calls["n"], 2)
+
+    def test_non_thinking_400_keeps_error_detail(self):
+        import io
+        import urllib.error as ue
+
+        def fake_urlopen(request, timeout=None):
+            raise ue.HTTPError("https://x", 400, "Bad Request", {},
+                               io.BytesIO(b'{"error":{"message":"invalid temperature"}}'))
+
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(RuntimeError) as ctx:
+                main._request_model(
+                    "m", [{"role": "user", "parts": [{"text": "q"}]}], None, 0.7, 1200, False)
+        self.assertIn("invalid temperature", str(ctx.exception))
 
     def test_still_empty_raises_diagnostics(self):
         empty = {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
@@ -198,6 +237,26 @@ class AIEerrorCodeTests(unittest.TestCase):
     def test_unknown_errors_are_generic(self):
         self.assertEqual(main._ai_error_code(RuntimeError("something inexplicable")),
             "ai-unavailable")
+
+
+class MemoryQuotaGuardTests(unittest.TestCase):
+    def test_tiny_messages_skip_memory_extraction(self):
+        # Each store_memories call is a full Gemini request — short chatter
+        # must not burn quota on it.
+        with patch.object(main, "gemini") as fake_gemini, \
+             patch.object(main, "conn", side_effect=AssertionError("must not touch DB")):
+            main.store_memories("yoo", "guest-x")
+            main.store_memories("hi", "guest-x")
+        fake_gemini.assert_not_called()
+
+    def test_substantial_messages_still_extract(self):
+        from unittest.mock import MagicMock
+        fake_c = MagicMock()
+        fake_c.__enter__.return_value.execute.return_value.fetchall.return_value = []
+        with patch.object(main, "conn", return_value=fake_c), \
+             patch.object(main, "gemini", return_value="[]") as fake_gemini:
+            main.store_memories("I really enjoy playing football on weekends", "guest-x")
+        fake_gemini.assert_called_once()
 
 
 if __name__ == "__main__":
