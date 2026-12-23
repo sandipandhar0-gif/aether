@@ -173,5 +173,32 @@ class RequestModelEmptyRetryTests(unittest.TestCase):
         self.assertIn("Models tried", msg)
 
 
+class AIEerrorCodeTests(unittest.TestCase):
+    """Chat failures must map to user-safe codes the UI can explain on screen."""
+
+    def test_quota_errors(self):
+        self.assertEqual(main._ai_error_code(RuntimeError(
+            "Gemini HTTP 429: You exceeded your current quota, please check your plan and billing details.")),
+            "gemini-quota")
+        self.assertEqual(main._ai_error_code(RuntimeError(
+            "Gemini HTTP 403: Resource has been exhausted (e.g. check quota).")),
+            "gemini-quota")
+
+    def test_key_errors(self):
+        self.assertEqual(main._ai_error_code(RuntimeError(
+            "Gemini HTTP 401: API key not valid. Please pass a valid API key.")),
+            "gemini-key")
+        self.assertEqual(main._ai_error_code(RuntimeError("Gemini HTTP 402: billing required")),
+            "gemini-key")
+
+    def test_network_errors(self):
+        self.assertEqual(main._ai_error_code(RuntimeError("Gemini connection failed: timed out")),
+            "network")
+
+    def test_unknown_errors_are_generic(self):
+        self.assertEqual(main._ai_error_code(RuntimeError("something inexplicable")),
+            "ai-unavailable")
+
+
 if __name__ == "__main__":
     unittest.main()
