@@ -770,6 +770,19 @@ def store_memories(user_text, profile_id):
                         c.execute("INSERT INTO memories (text,created,profile_id) VALUES (%s,%s,%s) ON CONFLICT (profile_id,text) DO NOTHING",(item.strip(),datetime.now().isoformat(timespec="seconds"),profile_id))
     except Exception as exc: logger.warning("Memory extraction failed: %s", str(exc)[:200])
 
+def _ai_error_code(exc):
+    """Map provider failures to a short, user-safe code the UI can explain.
+    Raw provider text stays server-side (logs only) — chat history and future
+    prompts never see it, but the user finally sees WHY on screen."""
+    text=str(exc).lower()
+    if "429" in text or "quota" in text or "exhausted" in text or "resource has been" in text:
+        return "gemini-quota"
+    if "401" in text or "402" in text or "403" in text or "api key" in text or "api_key" in text or "permission" in text or "key not valid" in text:
+        return "gemini-key"
+    if "connection" in text or "timed out" in text or "timeout" in text or "name or service not known" in text or "temporary failure" in text or "unreachable" in text:
+        return "network"
+    return "ai-unavailable"
+
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _rate_limit(f"chat:{pid}:{_client_key(request)}", 30, 60)
@@ -799,7 +812,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
-    sources=[]; searched=False
+    sources=[]; searched=False; error_code=None
     try:
         if web_search:
             reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
@@ -813,7 +826,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
         # history, where the user and future prompts would both see them.
         logger.error("Chat completion failed: %s", str(exc)[:300])
         reply="I couldn't get a response from my cloud AI just now. You can try again in a moment."
-        sources=[]; searched=False
+        sources=[]; searched=False; error_code=_ai_error_code(exc)
     search_meta=json.dumps({"searched":searched,"sources":sources}) if web_search else None
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id,search_meta) VALUES (%s,%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id,search_meta))
     # Run broad memory extraction in the background so a second model call
@@ -823,7 +836,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
             _MEMORY_EXECUTOR.submit(store_memories,user,pid)
         except Exception as exc:
             logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
-    return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched}
+    return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched,"error_code":error_code}
 
 @app.post("/api/chat/regenerate")
 def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_profile)):
@@ -863,7 +876,8 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
             reply=gemini(contents,system_instruction=system)
     except Exception as exc:
         logger.error("Reply regeneration failed: %s", str(exc)[:200])
-        raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.")
+        raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.",
+                            headers={"X-Aether-Error-Code": _ai_error_code(exc)})
     search_meta=json.dumps({"searched":searched,"sources":sources}) if web_search else None
     with conn() as c:
         updated=c.execute(
