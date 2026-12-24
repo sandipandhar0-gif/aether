@@ -1,7 +1,7 @@
 {
-  "version": "0.8.0",
+  "version": "0.8.1",
   "title": "What's new in AETHER",
-  "subtitle": "Web search with clickable source chips, powered by Tavily.",
+  "subtitle": "Web search toggle, clickable source chips, and clearer error hints.",
   "welcomeTitle": "Welcome to AETHER",
   "welcomeSubtitle": "A personal AI space for conversations, saved memory, and customization.",
   "welcomeItems": [
@@ -36,8 +36,8 @@
       "description": "Replies that searched show a 🌐 Web search badge and clickable source chips you can open in a new tab."
     },
     {
-      "title": "Faster, separate search quota",
-      "description": "Search now runs on Tavily's own free quota while AETHER's AI just writes the answer."
+      "title": "Clearer error messages",
+      "description": "If the AI can't reply, the status line now says exactly why — usage limit, credentials, or connection."
     }
   ]
 }
