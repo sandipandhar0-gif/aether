@@ -171,5 +171,26 @@ class GeminiTavilyIntegrationTests(unittest.TestCase):
         self.assertEqual(text, "plain answer")
 
 
+class TavilyKeyCheckTests(unittest.TestCase):
+    """Startup probe: logs must prove the key works, not just exists."""
+
+    def setUp(self):
+        self._key = main.TAVILY_API_KEY
+        main.TAVILY_API_KEY = "tvly-test-key"
+
+    def tearDown(self):
+        main.TAVILY_API_KEY = self._key
+
+    def test_check_passes_when_search_works(self):
+        with patch.object(main, "tavily_search",
+                          return_value=[{"title": "t", "url": "https://x.example/"}]):
+            self.assertTrue(main._tavily_key_check())
+
+    def test_check_returns_false_and_never_raises(self):
+        with patch.object(main, "tavily_search",
+                          side_effect=RuntimeError("HTTP Error 401: Unauthorized")):
+            self.assertFalse(main._tavily_key_check())
+
+
 if __name__ == "__main__":
     unittest.main()

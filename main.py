@@ -4,7 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
-import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, urllib.parse, time, hashlib, hmac, secrets, base64, uuid, logging
+import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, urllib.parse, time, hashlib, hmac, secrets, base64, uuid, logging, threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -30,9 +30,14 @@ async def lifespan(_app: FastAPI):
     migrate_old_database()
     _prune_expired_sessions()
     logger.info("Web search backend: %s", "tavily (TAVILY_API_KEY loaded)" if TAVILY_API_KEY else "google grounding (no TAVILY_API_KEY set)")
+    if TAVILY_API_KEY:
+        # Non-blocking probe: Render logs then prove the key actually works
+        # (not just that the variable exists) — "Tavily key validated: OK"
+        # or the exact rejection reason.
+        threading.Thread(target=_tavily_key_check, daemon=True).start()
     yield
 
-app = FastAPI(title="AETHER 0.8.0", lifespan=lifespan)
+app = FastAPI(title="AETHER 0.8.2", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Memory extraction must never delay the user's chat response.
 _MEMORY_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aether-memory")
@@ -698,6 +703,17 @@ def _tavily_context(hits):
         lines.append(f"{i}. {h['title']} — {h['url']}")
         if h.get("content"): lines.append(f"   {h['content']}")
     return "\n".join(lines)
+
+def _tavily_key_check():
+    """One cheap probe so the startup logs prove the Tavily key works,
+    not merely that the env var exists. Never raises."""
+    try:
+        tavily_search("ping", max_results=1)
+        logger.info("Tavily key validated: OK")
+        return True
+    except Exception as exc:
+        logger.warning("Tavily key validation failed: %s", str(exc)[:200])
+        return False
 
 def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False, with_sources=False):
     if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
