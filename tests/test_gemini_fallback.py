@@ -259,5 +259,46 @@ class MemoryQuotaGuardTests(unittest.TestCase):
         fake_gemini.assert_called_once()
 
 
+class ThinkingRestoreTests(unittest.TestCase):
+    """A model that yields no visible text with thinking disabled must get a
+    thinking-allowed final attempt instead of failing the whole chat."""
+
+    def test_empty_with_thinking_off_restores_thinking(self):
+        empty = {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
+        ok = {"candidates": [{"content": {"parts": [{"text": "recovered"}]},
+                              "finishReason": "STOP"}]}
+        payloads = []
+
+        class R:
+            def __init__(self, d): self._d = d
+            def read(self): return json.dumps(self._d).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_urlopen(request, timeout=None):
+            payloads.append(json.loads(request.data.decode()))
+            return R(empty if len(payloads) <= 2 else ok)
+
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            text, _ = main._request_model(
+                "m", [{"role": "user", "parts": [{"text": "q"}]}], None, 0.7, 1200, False)
+        self.assertEqual(text, "recovered")
+        self.assertEqual(len(payloads), 3)
+        self.assertIn("thinkingConfig", payloads[0]["generationConfig"])
+        self.assertIn("thinkingConfig", payloads[1]["generationConfig"])
+        self.assertNotIn("thinkingConfig", payloads[2]["generationConfig"])
+
+
+class FriendlySuffixTests(unittest.TestCase):
+    def test_known_codes_get_human_reasons(self):
+        self.assertIn("resets automatically", main._friendly_reply_suffix("gemini-quota"))
+        self.assertIn("credentials", main._friendly_reply_suffix("gemini-key"))
+        self.assertIn("unreachable", main._friendly_reply_suffix("network"))
+
+    def test_unknown_code_gets_no_suffix(self):
+        self.assertEqual(main._friendly_reply_suffix("ai-unavailable"), "")
+        self.assertEqual(main._friendly_reply_suffix(None), "")
+
+
 if __name__ == "__main__":
     unittest.main()

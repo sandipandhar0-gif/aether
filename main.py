@@ -607,8 +607,13 @@ def _request_model(model, contents, system_instruction, temperature, max_output_
     result, _ = _post(max_output_tokens)
     candidate, parts, answer = _extract(result)
     if not answer.strip():
-        # One larger-budget retry before giving up (thinking is already off).
+        # Stage 2: bigger budget, still thinking-off (quota friendly).
         result, _ = _post(max(4096, int(max_output_tokens)))
+        candidate, parts, answer = _extract(result)
+    if not answer.strip():
+        # Stage 3: some models emit no visible text with thinking disabled —
+        # restore thinking as the last resort before failing.
+        result, _ = _post(max_output_tokens, thinking_off=False)
         candidate, parts, answer = _extract(result)
         if not answer.strip():
             raise RuntimeError("Gemini returned an empty response (finishReason=%s, parts=%d, promptFeedback=%s)"
@@ -811,6 +816,16 @@ def _ai_error_code(exc):
         return "network"
     return "ai-unavailable"
 
+def _friendly_reply_suffix(error_code):
+    """Short human reason appended straight to the stored reply bubble so the
+    diagnosis reaches the user even when their JS is cached (no footer/hint
+    dependency). Same pattern as the grounding note that ships in replies."""
+    return {
+        "gemini-quota": " (AI usage limit reached — it resets automatically.)",
+        "gemini-key": " (Server AI credentials need attention.)",
+        "network": " (The AI service is unreachable right now.)",
+    }.get(error_code, "")
+
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _rate_limit(f"chat:{pid}:{_client_key(request)}", 30, 60)
@@ -853,8 +868,9 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
         # Log details server-side only; never echo provider errors into chat
         # history, where the user and future prompts would both see them.
         logger.error("Chat completion failed: %s", str(exc)[:300])
-        reply="I couldn't get a response from my cloud AI just now. You can try again in a moment."
-        sources=[]; searched=False; error_code=_ai_error_code(exc)
+        error_code=_ai_error_code(exc)
+        reply="I couldn't get a response from my cloud AI just now. You can try again in a moment."+_friendly_reply_suffix(error_code)
+        sources=[]; searched=False
     search_meta=json.dumps({"searched":searched,"sources":sources}) if web_search else None
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id,search_meta) VALUES (%s,%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id,search_meta))
     # Run broad memory extraction in the background so a second model call
