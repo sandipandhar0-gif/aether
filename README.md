@@ -23,8 +23,7 @@ AETHER is a FastAPI + PostgreSQL AI chat app with a Capacitor Android wrapper.
 2. Connect this repository and select the `render.yaml` blueprint.
 3. Create the PostgreSQL database when prompted.
 4. In the Render service environment, set `GEMINI_API_KEY` to your Gemini API key. Keep it secret.
-5. Optional but recommended: get a free key at [tavily.com](https://www.tavily.com) (1,000 searches/month) and set `TAVILY_API_KEY` in the same environment. Web search then runs on Tavily's own quota while Gemini only writes the answer — so search never burns Gemini credits. Without the key, search falls back to Google's built-in grounding.
-6. Wait for the service to deploy, then open its HTTPS URL and confirm the AETHER page loads.
+5. Wait for the service to deploy, then open its HTTPS URL and confirm the AETHER page loads.
 
 The Android build uses that same public HTTPS URL to load the hosted AETHER app and API. A local LAN address such as 192.168.x.x will not work for friends outside your Wi-Fi.
 

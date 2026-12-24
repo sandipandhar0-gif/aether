@@ -319,8 +319,8 @@ voiceButton?.addEventListener('click',()=>{
   voiceBaseText=input.value.trimEnd();
   startRecorderVoice();
 });
-const webSearchBtn=document.getElementById('web-search-btn');let webSearchMode='auto',searchEngine='';try{const saved=localStorage.getItem('aether-web-search-mode');if(saved==='on'||saved==='off'||saved==='auto')webSearchMode=saved;}catch{}
-function refreshWebSearchBtn(){if(!webSearchBtn)return;webSearchBtn.classList.toggle('is-on',webSearchMode==='on');webSearchBtn.classList.toggle('is-off',webSearchMode==='off');const label=webSearchMode==='on'?'Web search: always on':webSearchMode==='off'?'Web search: off':'Web search: auto';const engineNote=searchEngine==='tavily'?' · powered by Tavily':searchEngine?' · Google grounding (TAVILY_API_KEY not set)':'';webSearchBtn.title=label+' · click to change'+engineNote;webSearchBtn.setAttribute('aria-label',label+engineNote);webSearchBtn.setAttribute('aria-pressed',String(webSearchMode==='on'));}
+const webSearchBtn=document.getElementById('web-search-btn');let webSearchMode='auto';try{const saved=localStorage.getItem('aether-web-search-mode');if(saved==='on'||saved==='off'||saved==='auto')webSearchMode=saved;}catch{}
+function refreshWebSearchBtn(){if(!webSearchBtn)return;webSearchBtn.classList.toggle('is-on',webSearchMode==='on');webSearchBtn.classList.toggle('is-off',webSearchMode==='off');const label=webSearchMode==='on'?'Web search: always on':webSearchMode==='off'?'Web search: off':'Web search: auto';webSearchBtn.title=label+' · click to change';webSearchBtn.setAttribute('aria-label',label);webSearchBtn.setAttribute('aria-pressed',String(webSearchMode==='on'));}
 webSearchBtn?.addEventListener('click',()=>{webSearchMode=webSearchMode==='auto'?'on':webSearchMode==='on'?'off':'auto';try{localStorage.setItem('aether-web-search-mode',webSearchMode);}catch{}refreshWebSearchBtn();});
 refreshWebSearchBtn();
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
@@ -334,18 +334,10 @@ async function boot(){
   await showWhatsNewIfNeeded();
   showWelcome();
   try{
-    // Report which search backend is active so 'why is my search not Tavily?'
-    // is answerable right in the app, without visiting /readyz.
-    const rr=await fetch('/readyz',{credentials:'same-origin'});
-    if(rr.ok){const rd=await rr.json();searchEngine=rd.web_search_engine||'';refreshWebSearchBtn();}
-  }catch{}
-  try{
     const r=await fetch('/api/chats',{credentials:'same-origin'});
     if(!r.ok)throw new Error('chat list unavailable');
     await refreshChatList();
-    document.getElementById('history-status').textContent=(searchEngine&&searchEngine!=='tavily')
-      ? 'Welcome back · Web search is on Google grounding — add TAVILY_API_KEY in Render to switch to Tavily'
-      : 'Welcome back · Your conversations are saved';
+    document.getElementById('history-status').textContent='Welcome back · Your conversations are saved';
   }catch(e){
     document.getElementById('history-status').textContent='Chat history unavailable · You can still start a new chat';
   }
