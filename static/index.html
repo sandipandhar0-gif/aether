@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<script src="/static/app-mode.js?v=1"></script><meta name="viewport" content="width=device-width, initial-scale=1"><title>AETHER — Personal AI</title><link rel="stylesheet" href="/static/style.css?v=45"><link rel="stylesheet" href="/static/composer-premium.css?v=3"><link rel="manifest" href="/static/manifest.webmanifest"><meta name="theme-color" content="#020208"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/static/aether-icon.svg"></head>
+<script src="/static/app-mode.js?v=1"></script><meta name="viewport" content="width=device-width, initial-scale=1"><title>AETHER — Personal AI</title><link rel="stylesheet" href="/static/style.css?v=45"><link rel="stylesheet" href="/static/composer-premium.css?v=3"><link rel="stylesheet" href="/static/welcome.css?v=1"><link rel="manifest" href="/static/manifest.webmanifest"><meta name="theme-color" content="#020208"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/static/aether-icon.svg"></head>
 <body>
 <div class="shell">
 <aside class="sidebar" id="sidebar">
@@ -15,7 +15,30 @@
 </aside>
 <main class="main">
 <header class="topbar"><button class="menu-btn" id="menuBtn" aria-label="Toggle sidebar">☰</button><div class="top-title"><span class="mini-orb"></span><span>AETHER</span><span class="top-pill">PERSONAL AI</span></div><button class="refresh-btn" id="clear" title="New chat" aria-label="New chat">＋</button><button class="refresh-btn" id="settingsBtn" title="Personality settings" aria-label="Personality settings">⚙</button><button class="refresh-btn" id="accountBtn" title="Log in or create account" aria-label="Account">♙</button></header>
-<section id="chat" class="chat"><div class="welcome"><div class="orb-stage"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="bigorb"><div class="orb-shine"></div></div><div class="orb-particle p-one"></div><div class="orb-particle p-two"></div></div><div class="welcome-eyebrow"><span class="tiny-dot"></span> AETHER · READY WHEN YOU ARE</div><h1>What’s on your <span>mind?</span></h1><p>Ask anything, explore an idea, make a plan, or just talk.<br>No starting point needed.</p><div class="suggestions"><button class="suggestion" data-prompt="Teach me something fascinating that I probably don't know">✦ <span>Teach me something</span></button><button class="suggestion" data-prompt="Help me make a simple plan for today">◈ <span>Plan my day</span></button><button class="suggestion" data-prompt="Let's brainstorm some creative ideas">⌁ <span>Brainstorm ideas</span></button><button class="suggestion" data-prompt="Let's just have a casual conversation">☾ <span>Just chat</span></button></div></div></section>
+<section id="chat" class="chat"><div class="welcome">
+  <div class="welcome-copy">
+    <div class="welcome-eyebrow"><span class="tiny-dot"></span> A MORE PERSONAL KIND OF AI</div>
+    <h1>A little more room<br>for <span>what’s next.</span></h1>
+    <p>Bring the half-formed idea, the big question, or the thing you can’t quite put into words. We’ll work it out from here.</p>
+    <div class="welcome-prompt-label">A GOOD PLACE TO BEGIN</div>
+    <div class="suggestions">
+      <button class="suggestion" data-prompt="Teach me something fascinating that I probably don't know"><span class="suggestion-mark">✳</span><span class="suggestion-copy"><strong>Open a new door</strong><small>Discover something fascinating</small></span><span class="suggestion-arrow">↗</span></button>
+      <button class="suggestion" data-prompt="Help me make a simple plan for today"><span class="suggestion-mark">↗</span><span class="suggestion-copy"><strong>Make a little progress</strong><small>Turn a thought into a plan</small></span><span class="suggestion-arrow">↗</span></button>
+      <button class="suggestion" data-prompt="Let's brainstorm some creative ideas"><span class="suggestion-mark">⌁</span><span class="suggestion-copy"><strong>Think out loud</strong><small>Explore an idea together</small></span><span class="suggestion-arrow">↗</span></button>
+      <button class="suggestion" data-prompt="Let's just have a casual conversation"><span class="suggestion-mark">☾</span><span class="suggestion-copy"><strong>Keep it simple</strong><small>Start with a conversation</small></span><span class="suggestion-arrow">↗</span></button>
+    </div>
+  </div>
+  <div class="welcome-visual" aria-hidden="true">
+    <div class="welcome-visual-kicker">A SPACE FOR CURIOSITY</div>
+    <div class="welcome-art">
+      <div class="welcome-art-halo"></div><div class="welcome-art-ring welcome-art-ring-one"></div><div class="welcome-art-ring welcome-art-ring-two"></div>
+      <div class="welcome-art-orb"><div class="welcome-art-highlight"></div></div>
+      <span class="welcome-art-star star-one">✦</span><span class="welcome-art-star star-two">✧</span>
+      <div class="welcome-art-card"><span class="welcome-art-card-dot"></span><div><small>THE NEXT THOUGHT</small><strong>Starts with a question.</strong></div><span class="welcome-art-card-mark">↗</span></div>
+    </div>
+    <div class="welcome-visual-foot"><span>THINK CLEARLY</span><span>·</span><span>CREATE FREELY</span><span>·</span><span>KEEP EXPLORING</span></div>
+  </div>
+</div></section>
 <form id="form" class="composer-wrap"><div class="composer"><textarea id="input" rows="1" maxlength="8000" placeholder="Message AETHER…"></textarea><div class="composer-bottom"><span id="voice-status" class="voice-status" role="status" aria-live="polite"></span><button id="web-search-btn" type="button" aria-label="Web search: auto" title="Web search: auto · click to change" aria-pressed="false">🌐</button><button id="voice-input" type="button" aria-label="Start voice input" title="Start voice input" aria-pressed="false"><span aria-hidden="true">🎙</span></button><button id="send" type="submit" aria-label="Send message" title="Send message">↑</button></div></div></form>
 <footer id="history-status">AETHER can make mistakes. Keep your own judgment in the loop.</footer>
 </main></div>
