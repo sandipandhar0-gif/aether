@@ -324,7 +324,7 @@ def readyz():
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "google-grounding"}
+    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": "groq" if GROQ_API_KEY else "unconfigured"}
 
 
 @app.post("/api/voice/transcribe")
@@ -719,8 +719,7 @@ def _should_search_web(text):
 
 def tavily_search(query, max_results=6):
     """External web search via Tavily — keeps search on its own free quota
-    (1,000/month) instead of Gemini's. Raises on any failure so callers can
-    fall back to Google grounding."""
+    (1,000/month) as a separate service. Raises when Tavily is unavailable."""
     if not TAVILY_API_KEY: raise RuntimeError("TAVILY_API_KEY is not set")
     query=str(query).strip()
     if not query: raise RuntimeError("Empty search query")
@@ -773,7 +772,7 @@ def _tavily_key_check():
 
 def store_memories(user_text, profile_id):
     # Tiny messages ("yoo", "hi") rarely hold durable facts — skipping them
-    # saves a full Gemini call per message, which directly extends quota.
+    # saves an extra model call for trivial messages.
     if len(str(user_text).strip())<12: return
     with conn() as c:
         existing = [row["text"] for row in c.execute("SELECT text FROM memories WHERE profile_id=%s ORDER BY id DESC LIMIT 100",(profile_id,)).fetchall()]
@@ -830,7 +829,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
             c.execute("UPDATE chats SET title=%s,updated=%s WHERE id=%s AND profile_id=%s",(title,now,chat_id,pid))
         else:
             c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(now,chat_id,pid))
-    # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on Gemini.
+    # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on an AI call.
     try: save_explicit_memories(user,pid)
     except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
     recalled=recall(user,pid)
@@ -901,10 +900,10 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     sources=[]; searched=False
     try:
         if web_search:
-            reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
+            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True)
             searched=bool(sources)
         else:
-            reply=gemini(contents,system_instruction=system)
+            reply=aether_generate(contents,system_instruction=system)
     except Exception as exc:
         logger.error("Reply regeneration failed: %s", str(exc)[:200])
         raise HTTPException(status_code=502, detail="AETHER couldn't regenerate this reply. Your previous answer is still saved.",
