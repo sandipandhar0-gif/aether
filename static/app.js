@@ -1,8 +1,8 @@
 const chat=document.getElementById('chat'),form=document.getElementById('form'),input=document.getElementById('input'),send=document.getElementById('send');
 let activeChatId=null, currentUser=null;
 const AI_ERROR_HINTS={
-  'gemini-quota':"AETHER's AI usage limit is exhausted — it resets automatically. Try again later, or enable billing in Google AI Studio.",
-  'gemini-key':"AETHER's AI credentials need attention — the Gemini API key may be invalid or missing on the server.",
+  'groq-quota':"AETHER's AI usage limit is exhausted — it resets automatically. Try again later.",
+  'groq-key':"AETHER's AI credentials need attention — the Groq API key may be invalid or missing on the server.",
   'network':"AETHER can't reach its AI service right now — try again in a moment.",
   'ai-unavailable':"The AI service is temporarily unavailable — try again in a moment."
 };
