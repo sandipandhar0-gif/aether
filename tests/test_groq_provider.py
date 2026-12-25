@@ -28,7 +28,7 @@ class GroqProviderTests(unittest.TestCase):
         main.GROQ_API_KEY = self.groq_key
         main.OPENROUTER_API_KEY = self.router_key
 
-    def test_messages_convert_gemini_history_shape_to_openai_roles(self):
+    def test_messages_convert_legacy_history_roles(self):
         messages = main._openai_messages(
             [{"role": "user", "parts": [{"text": "hi"}]},
              {"role": "model", "parts": [{"text": "hello"}]}],
