@@ -350,7 +350,7 @@ async function boot(){
     document.getElementById('history-status').textContent='Chat history unavailable · You can still start a new chat';
   }
 }
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js').catch(console.warn));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js?v=44').catch(console.warn));
 (async()=>{const authed=await checkAuth();if(authed){await boot();return;}boot();let dismissed=false;try{dismissed=localStorage.getItem('aether-guest-dismissed')==='1';}catch{}if(!dismissed)document.getElementById('auth-overlay').classList.remove('hidden');})();
 /* AETHER What's New — first-time welcome vs latest release notes. */
 async function showWhatsNewIfNeeded(){
