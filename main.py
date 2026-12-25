@@ -805,7 +805,7 @@ def _ai_error_code(exc):
 def _friendly_reply_suffix(error_code):
     """Short human reason appended straight to the stored reply bubble so the
     diagnosis reaches the user even when their JS is cached (no footer/hint
-    dependency). Same pattern as the grounding note that ships in replies."""
+    dependency)."""
     return {
         "groq-quota": " (AI usage limit reached — it resets automatically.)",
         "groq-key": " (Server AI credentials need attention.)",
@@ -845,8 +845,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     try:
         if web_search:
             reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True)
-            # Badge only when we actually have chips to show (a grounding
-            # fallback returns no sources and must not claim a search).
+            # Only show the search badge when Tavily returned source chips.
             searched=bool(sources)
         else:
             reply=aether_generate(contents,system_instruction=system)
