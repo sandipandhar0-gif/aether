@@ -590,7 +590,8 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
         raise RuntimeError(provider+" API key is missing")
     payload={"model":model,"messages":messages,"temperature":max(0.01,min(float(temperature),2.0)),
              "max_completion_tokens":int(max_output_tokens)}
-    headers={"Content-Type":"application/json","Authorization":"Bearer "+api_key}
+    headers={"Content-Type":"application/json","Authorization":"Bearer "+api_key,
+             "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"}
     if provider=="OpenRouter":
         headers["HTTP-Referer"]="https://aether-web-st0b.onrender.com"
         headers["X-Title"]="AETHER"
@@ -672,7 +673,8 @@ def groq_transcribe(audio, mime_type):
     req=urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions",
                                data=b"".join(chunks),
                                headers={"Authorization":"Bearer "+GROQ_API_KEY,
-                                        "Content-Type":"multipart/form-data; boundary="+boundary},
+                                        "Content-Type":"multipart/form-data; boundary="+boundary,
+                                        "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"},
                                method="POST")
     try:
         with urllib.request.urlopen(req,timeout=60) as response:
