@@ -678,7 +678,7 @@ def regenerate_chat(m: RegenerateMsg, pid=Depends(current_profile)):
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user)
     if web_search:
-        system += "\nWhen this question needs fresh information, use Google Search grounding. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
+        system += "\nWhen this question needs fresh information, use Tavily web search. Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     try:
         reply=gemini(contents,system_instruction=system,web_search=web_search)
     except Exception as exc:
