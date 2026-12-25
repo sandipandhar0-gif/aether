@@ -1,0 +1,32 @@
+/* Android/PWA viewport and full-width layout safeguards. */
+html,body{width:100%;max-width:100%;margin:0}
+body{overflow-x:hidden}
+.shell{width:100%;max-width:100vw;min-width:0}
+.main{width:0;min-width:0;max-width:100%;flex:1 1 0;overflow:hidden}
+.chat{width:100%;min-width:0;max-width:100%;overscroll-behavior-x:none}
+.welcome{width:100%;min-width:0;max-width:1080px}
+.welcome-copy,.welcome-visual{min-width:0;max-width:100%}
+.welcome-art{max-width:100%}
+@media(max-width:720px){
+  html,body{width:100%;height:100%;height:100dvh;overflow:hidden}
+  .shell{width:100%;height:100%;height:100dvh;min-height:0;max-height:100dvh}
+  .main{width:0;min-width:0;flex:1 1 0}
+  .topbar{width:100%;min-width:0;flex:0 0 60px;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .chat{flex:1 1 0;min-height:0;min-width:0;width:100%;overflow-x:hidden}
+  .welcome{width:100%;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr);overflow:visible}
+  .welcome-visual{width:100%;min-width:0;overflow:hidden}
+  .welcome-art{width:min(205px,75vw);max-width:100%}
+  .welcome-art-card{right:0;max-width:78%;box-sizing:border-box}
+  .composer-wrap{width:100%;max-width:100%;min-width:0;flex:0 0 auto}
+  #input{width:100%;min-width:0}
+  footer{width:100%;max-width:100%;box-sizing:border-box}
+}
+@media(max-width:380px){
+  .topbar{gap:5px;padding-left:8px;padding-right:8px}
+  .top-title{gap:6px;letter-spacing:1.5px}
+  .topbar .refresh-btn{width:31px;height:31px;min-width:31px;min-height:31px}
+  .menu-btn{width:33px;height:33px;min-width:33px;min-height:33px;margin-right:6px}
+  .welcome h1{font-size:clamp(31px,9vw,37px)}
+  .welcome .suggestions{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
