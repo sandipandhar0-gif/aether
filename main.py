@@ -18,10 +18,11 @@ DB = BASE_DIR / "aether.db"
 STATIC_DIR = BASE_DIR / "static"
 load_dotenv(BASE_DIR / ".env", override=True)
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("AETHER_MODEL", "gemini-3.5-flash-lite").strip()
-FALLBACK_MODELS = list(dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Schema setup and the one-time migration run at startup instead of import
@@ -29,7 +30,9 @@ async def lifespan(_app: FastAPI):
     init_db()
     migrate_old_database()
     _prune_expired_sessions()
-    logger.info("Web search backend: %s", "tavily (TAVILY_API_KEY loaded)" if TAVILY_API_KEY else "google grounding (no TAVILY_API_KEY set)")
+    logger.info("Chat AI backend: %s", "Groq configured" if GROQ_API_KEY else "GROQ_API_KEY missing")
+    logger.info("AI fallback backend: %s", "OpenRouter configured" if OPENROUTER_API_KEY else "not configured")
+    logger.info("Web search backend: %s", "Tavily configured" if TAVILY_API_KEY else "not configured")
     if TAVILY_API_KEY:
         # Non-blocking probe: Render logs then prove the key actually works
         # (not just that the variable exists) — "Tavily key validated: OK"
@@ -339,8 +342,6 @@ async def transcribe_voice(request: Request, pid=Depends(current_profile)):
     max_audio_bytes=8*1024*1024
     if declared_size>max_audio_bytes:
         raise HTTPException(status_code=413,detail="Recording is too large. Please keep it shorter.")
-    # Read in chunks with a hard cap so a chunked upload (no Content-Length)
-    # cannot buffer an unbounded body in memory.
     buf=bytearray()
     async for chunk in request.stream():
         buf.extend(chunk)
@@ -349,18 +350,12 @@ async def transcribe_voice(request: Request, pid=Depends(current_profile)):
     audio=bytes(buf)
     if not audio:
         raise HTTPException(status_code=400,detail="No audio was received.")
-    prompt=("Transcribe the spoken audio accurately. Return only the words that were spoken, "
-            "in the original language and script. Do not answer the speaker, translate, summarize, "
-            "or add commentary. If no intelligible speech is present, return an empty string.")
-    encoded=base64.b64encode(audio).decode("ascii")
-    contents=[{"role":"user","parts":[{"text":prompt},{"inlineData":{"mimeType":mime_type,"data":encoded}}]}]
     try:
-        transcript=gemini(contents,temperature=0.1,max_output_tokens=512).strip()
+        transcript=groq_transcribe(audio,mime_type).strip()
     except Exception as exc:
         logger.error("Voice transcription failed: %s", str(exc)[:200])
         raise HTTPException(status_code=502,detail="AETHER couldn't transcribe that recording. Please try again.")
     return {"text":transcript[:4000]}
-
 
 @app.get("/api/chats")
 def list_chats(pid=Depends(current_profile)):
@@ -573,64 +568,120 @@ def recall(query, profile_id, limit=8):
     scored.sort(key=lambda item:(-item[0],item[1].lower()))
     return [memory for _,memory in scored[:limit]]
 
-def _request_model(model, contents, system_instruction, temperature, max_output_tokens, web_search=False):
-    url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    def _post(budget, thinking_off=True):
-        # Thinking-off by default: thinking tokens burn output-token quota and
-        # caused the production "empty response" failures when they ate the
-        # whole budget. A model that rejects thinkingConfig gets one retry
-        # without it, so this can never hard-break a deploy.
-        generation={"temperature":temperature,"maxOutputTokens":budget}
-        if thinking_off: generation["thinkingConfig"]={"thinkingBudget":0}
-        payload={"contents":contents,"generationConfig":generation}
-        if system_instruction: payload["systemInstruction"]={"parts":[{"text":system_instruction}]}
-        if web_search: payload["tools"]=[{"googleSearch":{}}]
-        request=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},method="POST")
+def _openai_messages(contents, system_instruction=None):
+    messages=[]
+    if system_instruction:
+        messages.append({"role":"system","content":system_instruction})
+    for item in contents or []:
+        if not isinstance(item,dict):
+            continue
+        role=item.get("role","user")
+        role="assistant" if role in ("model","assistant") else "user"
+        parts=item.get("parts") or []
+        content="\n".join(str(part.get("text","")) for part in parts
+                           if isinstance(part,dict) and part.get("text") is not None).strip()
+        if content:
+            messages.append({"role":role,"content":content})
+    return messages
+
+
+def _provider_chat_completion(base_url, api_key, model, messages, temperature, max_output_tokens, provider):
+    if not api_key:
+        raise RuntimeError(provider+" API key is missing")
+    payload={"model":model,"messages":messages,"temperature":max(0.01,min(float(temperature),2.0)),
+             "max_completion_tokens":int(max_output_tokens)}
+    headers={"Content-Type":"application/json","Authorization":"Bearer "+api_key}
+    if provider=="OpenRouter":
+        headers["HTTP-Referer"]="https://aether-web-st0b.onrender.com"
+        headers["X-Title"]="AETHER"
+    req=urllib.request.Request(base_url+"/chat/completions",data=json.dumps(payload).encode(),
+                               headers=headers,method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=60) as response:
+            result=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body=exc.read().decode("utf-8",errors="replace")
         try:
-            with urllib.request.urlopen(request, timeout=45) as response:
-                return json.loads(response.read().decode()), payload
-        except urllib.error.HTTPError as exc:
-            if thinking_off and exc.code==400:
-                body=exc.read().decode("utf-8",errors="replace")
-                if "thinking" in body.lower():
-                    return _post(budget, thinking_off=False)
-                raise RuntimeError("Gemini HTTP400: "+body[:250])
-            raise
-    def _extract(result):
-        candidates=result.get("candidates") or []
-        if not candidates:
-            raise RuntimeError("Gemini returned no response candidate (promptFeedback="+json.dumps(result.get("promptFeedback") or {})[:200]+")")
-        candidate=candidates[0]
-        parts=(candidate.get("content") or {}).get("parts") or []
-        answer="".join(part.get("text","") for part in parts if isinstance(part,dict))
-        return candidate, parts, answer
-    result, _ = _post(max_output_tokens)
-    candidate, parts, answer = _extract(result)
-    if not answer.strip():
-        # Stage 2: bigger budget, still thinking-off (quota friendly).
-        result, _ = _post(max(4096, int(max_output_tokens)))
-        candidate, parts, answer = _extract(result)
-    if not answer.strip():
-        # Stage 3: some models emit no visible text with thinking disabled —
-        # restore thinking as the last resort before failing.
-        result, _ = _post(max_output_tokens, thinking_off=False)
-        candidate, parts, answer = _extract(result)
-        if not answer.strip():
-            raise RuntimeError("Gemini returned an empty response (finishReason=%s, parts=%d, promptFeedback=%s)"
-                               % (candidate.get("finishReason"), len(parts), json.dumps(result.get("promptFeedback") or {})[:160]))
+            detail=(json.loads(body).get("error") or {}).get("message") or body
+        except Exception:
+            detail=body
+        raise RuntimeError(f"{provider} HTTP {exc.code}: {str(detail)[:300]}") from exc
+    choices=result.get("choices") or []
+    message=(choices[0].get("message") or {}) if choices else {}
+    answer=message.get("content")
+    if isinstance(answer,list):
+        answer="".join(part.get("text","") for part in answer if isinstance(part,dict))
+    if not isinstance(answer,str) or not answer.strip():
+        raise RuntimeError(provider+" returned an empty response")
+    return answer.strip()
+
+
+def aether_generate(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200,
+                    web_search=False, with_sources=False):
+    """Generate with Groq first; use OpenRouter only for transient Groq outages/limits."""
+    if not GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is missing")
     sources=[]
+    search_note=""
     if web_search:
-        chunks=(candidate.get("groundingMetadata") or {}).get("groundingChunks") or []
-        seen=set()
-        for chunk in chunks:
-            web=chunk.get("web") if isinstance(chunk,dict) else None
-            uri=web.get("uri") if isinstance(web,dict) else None
-            title=web.get("title") if isinstance(web,dict) else None
-            if isinstance(uri,str) and uri.startswith(("http://","https://")) and uri not in seen:
-                seen.add(uri); sources.append({"title":(title or uri)[:200],"url":uri})
-        sources=sources[:6]
-    # Sources are returned structured; callers decide how to store/render them.
-    return answer.strip(), sources
+        try:
+            hits=tavily_search(_last_user_text(contents))
+            system_instruction=(system_instruction or "")+"\n\n"+_tavily_context(hits)
+            sources=[{"title":h["title"],"url":h["url"]} for h in hits]
+        except Exception as exc:
+            logger.warning("Tavily search failed; answering without live results: %s",str(exc)[:200])
+            search_note="\n\nNote: Live web search was unavailable for this response, so the answer may not reflect the latest information."
+    messages=_openai_messages(contents,system_instruction)
+    try:
+        answer=_provider_chat_completion("https://api.groq.com/openai/v1",GROQ_API_KEY,GROQ_MODEL,
+                                         messages,temperature,max_output_tokens,"Groq")
+    except Exception as groq_exc:
+        message=str(groq_exc).lower()
+        transient=any(code in message for code in ("http 429","http 500","http 502","http 503","http 504",
+                                                    "timed out","timeout","connection","temporarily unavailable"))
+        if not (transient and OPENROUTER_API_KEY):
+            raise
+        logger.warning("Groq temporarily unavailable; trying OpenRouter fallback: %s",str(groq_exc)[:180])
+        try:
+            answer=_provider_chat_completion("https://openrouter.ai/api/v1",OPENROUTER_API_KEY,OPENROUTER_MODEL,
+                                             messages,temperature,max_output_tokens,"OpenRouter")
+        except Exception as fallback_exc:
+            raise RuntimeError("Groq failed ("+str(groq_exc)[:180]+"); OpenRouter fallback failed ("+
+                               str(fallback_exc)[:180]+")") from fallback_exc
+    answer+=search_note
+    return (answer,sources) if with_sources else answer
+
+
+def groq_transcribe(audio, mime_type):
+    if not GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is missing")
+    boundary="----AetherGroq"+uuid.uuid4().hex
+    filename={"audio/webm":"recording.webm","audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
+              "audio/wav":"recording.wav","audio/mpeg":"recording.mp3","audio/aac":"recording.aac",
+              "audio/flac":"recording.flac"}.get(mime_type,"recording.bin")
+    fields=[("model","whisper-large-v3-turbo"),("response_format","json")]
+    chunks=[]
+    for name,value in fields:
+        chunks.extend([f"--{boundary}\r\n".encode(),
+                       f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
+                       value.encode(),b"\r\n"])
+    chunks.extend([f"--{boundary}\r\n".encode(),
+                   f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
+                   f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
+                   f"--{boundary}--\r\n".encode()])
+    req=urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions",
+                               data=b"".join(chunks),
+                               headers={"Authorization":"Bearer "+GROQ_API_KEY,
+                                        "Content-Type":"multipart/form-data; boundary="+boundary},
+                               method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=60) as response:
+            result=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body=exc.read().decode("utf-8",errors="replace")
+        raise RuntimeError(f"Groq transcription HTTP {exc.code}: {body[:250]}") from exc
+    return str(result.get("text") or "")
+
 
 def _aether_personality_prompt(settings=None):
     settings = settings or _default_personality_settings()
@@ -720,70 +771,6 @@ def _tavily_key_check():
         logger.warning("Tavily key validation failed: %s", str(exc)[:200])
         return False
 
-def gemini(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200, web_search=False, with_sources=False):
-    if not GEMINI_API_KEY: raise RuntimeError("GEMINI_API_KEY is missing from .env")
-    tried=[]; last_error=None
-    external_sources=None
-    if web_search and TAVILY_API_KEY:
-        # Preferred path: search with Tavily (separate free quota), inject the
-        # results into the prompt, and answer with a plain Gemini call. On any
-        # Tavily failure, fall through to Google grounding below.
-        try:
-            hits=tavily_search(_last_user_text(contents))
-            system_instruction=(system_instruction or "")+"\n\n"+_tavily_context(hits)
-            external_sources=[{"title":h["title"],"url":h["url"]} for h in hits]
-            web_search=False
-        except Exception as exc:
-            logger.warning("Tavily search failed; falling back to grounding: %s", str(exc)[:200])
-            external_sources=None
-    def _plain_answer(model):
-        # Grounding failed for any reason: still answer without search so a
-        # search-intent message never turns into a hard chat failure.
-        text, _ = _request_model(model,contents,system_instruction,temperature,max_output_tokens,False)
-        return text+"\n\nNote: Google Search grounding was unavailable for this response, so this answer is not verified against live web results."
-    for model in FALLBACK_MODELS:
-        tried.append(model)
-        for attempt in range(2 if model==FALLBACK_MODELS[0] else 1):
-            try:
-                text, sources = _request_model(model,contents,system_instruction,temperature,max_output_tokens,web_search)
-                if external_sources is not None: sources=external_sources
-                return (text, sources) if with_sources else text
-            except urllib.error.HTTPError as exc:
-                body=exc.read().decode("utf-8",errors="replace")
-                try: detail=json.loads(body).get("error",{}).get("message",body)
-                except Exception: detail=body
-                last_error=f"Gemini HTTP {exc.code}: {detail[:250]}"
-                # Any grounding failure (unsupported model, Search not enabled for
-                # the key, feature quota) falls back to a plain answer first.
-                if web_search:
-                    try:
-                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
-                    except Exception as plain_exc:
-                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
-                        break
-                if exc.code not in (429,500,502,503,504): raise RuntimeError(last_error)
-                if attempt==0 and model==FALLBACK_MODELS[0]: time.sleep(1.5)
-            except (TimeoutError,urllib.error.URLError) as exc:
-                last_error=f"Gemini connection failed: {getattr(exc,'reason',exc)}"
-                if web_search:
-                    try:
-                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
-                    except Exception as plain_exc:
-                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
-                break
-            except RuntimeError as exc:
-                # _request_model-level failures (no candidate / empty response)
-                # must not bypass the fallback chain.
-                last_error=str(exc)[:250]
-                if web_search:
-                    try:
-                        return (_plain_answer(model), []) if with_sources else _plain_answer(model)
-                    except Exception as plain_exc:
-                        last_error=f"{last_error}; plain retry failed: {str(plain_exc)[:250]}"
-                        break
-                break
-    raise RuntimeError((last_error or "Gemini could not respond.")+" Models tried: "+", ".join(tried))
-
 def store_memories(user_text, profile_id):
     # Tiny messages ("yoo", "hi") rarely hold durable facts — skipping them
     # saves a full Gemini call per message, which directly extends quota.
@@ -793,7 +780,7 @@ def store_memories(user_text, profile_id):
     existing_context = "\n".join("- "+item for item in existing) if existing else "(none)"
     prompt=("Read the user's latest message and extract useful, durable personal context for future chats. Capture a broad range, not just games: hobbies and activities (sports, gaming, music, art, reading, coding, etc.), favorites (teams, players, songs, artists, movies, food, places, colors, and other favorites), interests, skills they are learning, goals and ambitions, preferences, ongoing projects, and important non-sensitive life context. Only save information the user clearly stated; don't turn a one-time mention into a favorite, don't infer, and don't save temporary moods or trivial details. Keep each memory as a concise standalone fact in the user's own meaning. Avoid duplicates and overly broad statements. Do not save a fact if it is already represented by one of the user's existing memories listed below. Do not save sensitive personal information, health details, precise location, contact details, secrets, or passwords. Return ONLY a JSON array of short strings, up to 4 items; return [] if nothing new and durable/useful.\n\nExisting memories for this same user (for duplicate avoidance only):\n"+existing_context)
     try:
-        raw=gemini([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=250)
+        raw=aether_generate([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=250)
         raw=re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$","",raw.strip(),flags=re.I)
         items=json.loads(raw)
         if isinstance(items,list):
@@ -808,10 +795,10 @@ def _ai_error_code(exc):
     Raw provider text stays server-side (logs only) — chat history and future
     prompts never see it, but the user finally sees WHY on screen."""
     text=str(exc).lower()
-    if "429" in text or "quota" in text or "exhausted" in text or "resource has been" in text:
-        return "gemini-quota"
+    if "429" in text or "quota" in text or "rate limit" in text or "exhausted" in text:
+        return "groq-quota"
     if "401" in text or "402" in text or "403" in text or "api key" in text or "api_key" in text or "permission" in text or "key not valid" in text:
-        return "gemini-key"
+        return "groq-key"
     if "connection" in text or "timed out" in text or "timeout" in text or "name or service not known" in text or "temporary failure" in text or "unreachable" in text:
         return "network"
     return "ai-unavailable"
@@ -821,8 +808,8 @@ def _friendly_reply_suffix(error_code):
     diagnosis reaches the user even when their JS is cached (no footer/hint
     dependency). Same pattern as the grounding note that ships in replies."""
     return {
-        "gemini-quota": " (AI usage limit reached — it resets automatically.)",
-        "gemini-key": " (Server AI credentials need attention.)",
+        "groq-quota": " (AI usage limit reached — it resets automatically.)",
+        "groq-key": " (Server AI credentials need attention.)",
         "network": " (The AI service is unreachable right now.)",
     }.get(error_code, "")
 
@@ -858,12 +845,12 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     sources=[]; searched=False; error_code=None
     try:
         if web_search:
-            reply, sources = gemini(contents,system_instruction=system,web_search=True,with_sources=True)
+            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True)
             # Badge only when we actually have chips to show (a grounding
             # fallback returns no sources and must not claim a search).
             searched=bool(sources)
         else:
-            reply=gemini(contents,system_instruction=system)
+            reply=aether_generate(contents,system_instruction=system)
     except Exception as exc:
         # Log details server-side only; never echo provider errors into chat
         # history, where the user and future prompts would both see them.
