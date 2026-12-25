@@ -1,118 +1,46 @@
-/* AETHER premium composer — subtle animated glass, no layout or behavior changes. */
-.composer-wrap{position:relative;isolation:isolate}
-.composer-wrap::before{
-  content:"";position:absolute;z-index:-1;left:12%;right:12%;bottom:5px;height:34px;
-  background:linear-gradient(90deg,rgba(0,240,255,.0),rgba(0,240,255,.20),rgba(255,47,214,.16),rgba(0,240,255,0));
-  filter:blur(24px);opacity:.42;pointer-events:none;transition:opacity .35s ease,filter .35s ease
-}
+/* AETHER — quiet, editorial composer aesthetic */
+.composer-wrap{max-width:840px;padding:0 20px 15px}
+.composer-wrap::before{content:"";position:absolute;left:16%;right:16%;bottom:2px;height:22px;background:rgba(174,146,112,.10);filter:blur(24px);opacity:.65;pointer-events:none;transition:opacity .4s ease}
 .composer{
-  position:relative;isolation:isolate;overflow:hidden;
-  border:1px solid transparent;
-  background:
-    linear-gradient(145deg,rgba(5,13,23,.97),rgba(3,7,14,.96)) padding-box,
-    linear-gradient(115deg,rgba(0,240,255,.42),rgba(91,123,255,.22),rgba(255,47,214,.25),rgba(0,240,255,.42)) border-box;
-  background-size:auto,240% 100%;
-  animation:composerBorderFlow 12s ease-in-out infinite;
-  border-radius:17px;
-  box-shadow:0 16px 46px rgba(0,0,0,.38),0 0 24px rgba(0,240,255,.075),inset 0 1px 0 rgba(255,255,255,.055);
-  transition:box-shadow .28s ease,transform .28s ease,border-radius .28s ease
+  border:1px solid rgba(194,174,151,.20);
+  border-radius:22px;
+  background:linear-gradient(155deg,rgba(29,27,29,.97),rgba(19,18,20,.97));
+  box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,245,230,.045);
+  transition:border-color .35s ease,box-shadow .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),border-radius .4s ease;
+  animation:composerSettle .8s cubic-bezier(.2,.75,.25,1) both;
 }
-.composer::before{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:linear-gradient(110deg,transparent 18%,rgba(255,255,255,.035) 44%,rgba(0,240,255,.055) 50%,transparent 68%);
-  transform:translateX(-110%);animation:composerSheen 9s ease-in-out infinite
-}
+.composer::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,rgba(255,244,224,.025),transparent 38%,rgba(205,183,157,.025));opacity:.8}
 .composer:focus-within{
-  border-radius:19px;
-  box-shadow:0 18px 52px rgba(0,0,0,.44),0 0 0 1px rgba(0,240,255,.18),0 0 34px rgba(0,240,255,.16),0 0 58px rgba(255,47,214,.055),inset 0 1px 0 rgba(255,255,255,.09);
-  transform:translateY(-2px)
+  border-color:rgba(205,180,148,.38);
+  box-shadow:0 16px 42px rgba(0,0,0,.27),0 0 0 3px rgba(205,180,148,.045),inset 0 1px 0 rgba(255,245,230,.06);
+  transform:translateY(-1px);
 }
-.composer-wrap:has(.composer:focus-within)::before{opacity:.9;filter:blur(30px)}
-.composer textarea{
-  position:relative;z-index:1;min-height:34px;padding:9px 8px 7px;
-  color:#effcff;caret-color:#00f0ff;letter-spacing:.01em;
-  transition:color .2s ease
-}
-.composer textarea::placeholder{color:#668397;transition:color .2s ease}
-.composer:focus-within textarea::placeholder{color:#83aabd}
-.composer-bottom{position:relative;z-index:2;gap:8px}
+.composer-wrap:has(.composer:focus-within)::before{opacity:1}
+.composer textarea{color:#eee8df;caret-color:#c9a982;letter-spacing:.005em;transition:color .25s ease}
+.composer textarea::placeholder{color:#8e877e;transition:color .3s ease}
+.composer:focus-within textarea::placeholder{color:#aaa092}
+.composer-bottom{gap:9px}
 #web-search-btn,#voice-input{
-  width:36px;height:36px;min-width:36px;min-height:36px;
-  border:1px solid rgba(0,240,255,.22);border-radius:11px;
-  background:linear-gradient(145deg,rgba(8,24,34,.92),rgba(5,12,21,.92));
-  box-shadow:inset 0 1px rgba(255,255,255,.04);
-  transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease,background .2s ease
+  border:1px solid rgba(196,177,151,.17);border-radius:11px;
+  background:rgba(47,42,39,.55);color:#c6b6a2;
+  box-shadow:inset 0 1px rgba(255,245,230,.035);
+  transition:background .28s ease,border-color .28s ease,color .28s ease,transform .28s cubic-bezier(.2,.75,.25,1),box-shadow .28s ease;
 }
-#web-search-btn:hover,#voice-input:hover:not(:disabled){
-  transform:translateY(-2px);border-color:rgba(0,240,255,.58);
-  box-shadow:0 5px 18px rgba(0,240,255,.13),inset 0 1px rgba(255,255,255,.07)
-}
-#web-search-btn.is-on{box-shadow:0 0 18px rgba(0,240,255,.28),inset 0 1px rgba(255,255,255,.15)}
+#web-search-btn:hover,#voice-input:hover:not(:disabled){transform:translateY(-1px);background:rgba(76,65,55,.55);border-color:rgba(210,187,155,.35);color:#eadbc5;box-shadow:0 5px 14px rgba(0,0,0,.16)}
+#web-search-btn.is-on{background:rgba(174,139,98,.19);border-color:rgba(210,177,135,.38);color:#e6c59b;box-shadow:0 0 0 2px rgba(210,177,135,.045)}
+#voice-input.is-listening{background:rgba(156,91,103,.2);border-color:rgba(205,133,144,.42);color:#e5b4bb;animation:softListen 2.2s ease-in-out infinite}
 #send{
-  position:relative;overflow:hidden;width:40px;height:40px;min-width:40px;min-height:40px;
-  border-radius:12px;background:linear-gradient(145deg,#a8fbff 0%,#00d9f5 42%,#4384ff 100%);
-  color:#03131d;box-shadow:0 4px 18px rgba(0,220,255,.28),inset 0 1px rgba(255,255,255,.55);
-  transition:transform .2s ease,filter .2s ease,box-shadow .2s ease
+  border:1px solid rgba(255,239,216,.14);border-radius:14px;
+  background:linear-gradient(145deg,#d3b995,#aa8968);color:#211b16;
+  box-shadow:0 4px 13px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.28);
+  transition:transform .28s cubic-bezier(.2,.75,.25,1),filter .28s ease,box-shadow .28s ease,background .28s ease;
+  animation:none;
 }
-#send::after{
-  content:"";position:absolute;inset:-60% -30%;pointer-events:none;
-  background:linear-gradient(110deg,transparent 38%,rgba(255,255,255,.55) 50%,transparent 62%);
-  transform:translateX(-120%);transition:transform .55s ease
-}
-#send:hover:not(:disabled){transform:translateY(-2px) scale(1.035);filter:brightness(1.08);box-shadow:0 7px 24px rgba(0,220,255,.42),0 0 22px rgba(0,220,255,.16)}
-#send:hover:not(:disabled)::after{transform:translateX(120%)}
-#send:active:not(:disabled){transform:translateY(0) scale(.97)}
-#send:disabled{filter:saturate(.5);box-shadow:none}
-@keyframes composerBorderFlow{0%,100%{background-position:0 0,0% 50%}50%{background-position:0 0,100% 50%}}
-@keyframes composerSheen{0%,68%,100%{transform:translateX(-110%)}82%{transform:translateX(110%)}}
-@media(max-width:720px){
-  .composer{border-radius:15px}
-  .composer:focus-within{border-radius:17px}
-  .composer-wrap::before{left:8%;right:8%;height:25px}
-  #web-search-btn,#voice-input{width:38px;height:38px;min-width:38px;min-height:38px}
-}
-@media(prefers-reduced-motion:reduce){
-  .composer,.composer::before,#send::after{animation:none!important}
-  .composer,.composer textarea,#web-search-btn,#voice-input,#send{transition:none!important}
-  .composer:focus-within{transform:none}
-}
-
-/* Motion layer: a restrained, cinematic "alive" feel. */
-.composer-wrap{transition:filter .45s ease}
-.composer-wrap:focus-within{filter:drop-shadow(0 0 15px rgba(0,220,255,.10))}
-.composer:focus-within::after{
-  content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;
-  background:conic-gradient(from var(--aether-angle,0deg),transparent 0 22%,rgba(0,240,255,.7) 34%,rgba(135,104,255,.55) 47%,transparent 62% 100%);
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
-  -webkit-mask-composite:xor;mask-composite:exclude;
-  animation:aetherOrbit 7s linear infinite;opacity:.62
-}
-@property --aether-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
-.composer textarea{transition:color .25s ease,text-shadow .3s ease}
-.composer:focus-within textarea{ text-shadow:0 0 16px rgba(0,220,255,.10) }
-.composer-bottom button{will-change:transform}
-#web-search-btn,#voice-input{position:relative;overflow:hidden}
-#web-search-btn::after,#voice-input::after{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(120deg,transparent 25%,rgba(255,255,255,.16) 50%,transparent 75%);
-  transform:translateX(-130%);transition:transform .65s cubic-bezier(.2,.7,.2,1)
-}
-#web-search-btn:hover::after,#voice-input:hover::after{transform:translateX(130%)}
-#web-search-btn.is-on{animation:searchPulse 2.8s ease-in-out infinite}
-#voice-input.is-listening{border-color:rgba(255,85,125,.8);background:linear-gradient(145deg,rgba(67,17,39,.95),rgba(25,8,22,.95));box-shadow:0 0 0 0 rgba(255,74,120,.36);animation:voiceRipple 1.65s ease-out infinite}
-#voice-input.is-listening::before{
-  content:"";position:absolute;inset:4px;border:1px solid rgba(255,120,155,.55);border-radius:8px;animation:voiceInner 1.65s ease-in-out infinite
-}
-#send{transform-origin:center}
-#send:not(:disabled){animation:sendBreathe 5s ease-in-out infinite}
-#send:active:not(:disabled){animation:none}
-#send:disabled{animation:none}
-@keyframes aetherOrbit{to{--aether-angle:360deg}}
-@keyframes searchPulse{0%,100%{box-shadow:0 0 13px rgba(0,240,255,.16),inset 0 1px rgba(255,255,255,.12)}50%{box-shadow:0 0 22px rgba(0,240,255,.34),inset 0 1px rgba(255,255,255,.18)}}
-@keyframes voiceRipple{0%{box-shadow:0 0 0 0 rgba(255,74,120,.35)}75%,100%{box-shadow:0 0 0 13px rgba(255,74,120,0)}}
-@keyframes voiceInner{0%,100%{opacity:.35;transform:scale(.92)}50%{opacity:.9;transform:scale(1)}}
-@keyframes sendBreathe{0%,100%{box-shadow:0 4px 18px rgba(0,220,255,.25),inset 0 1px rgba(255,255,255,.55)}50%{box-shadow:0 5px 23px rgba(0,220,255,.38),0 0 17px rgba(74,120,255,.12),inset 0 1px rgba(255,255,255,.65)}}
-@media(prefers-reduced-motion:reduce){
-  .composer-wrap,.composer:focus-within::after,#web-search-btn.is-on,#voice-input.is-listening,#voice-input.is-listening::before,#send{animation:none!important}
-  .composer-wrap{filter:none}
-}
+#send:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.07);box-shadow:0 7px 18px rgba(0,0,0,.24),0 0 16px rgba(199,165,124,.09)}
+#send:active:not(:disabled){transform:translateY(0) scale(.96)}
+#send:disabled{filter:saturate(.55);opacity:.48;box-shadow:none}
+#send::after{background:linear-gradient(110deg,transparent 38%,rgba(255,255,255,.23) 50%,transparent 62%);opacity:.6}
+@keyframes composerSettle{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes softListen{0%,100%{box-shadow:0 0 0 0 rgba(205,133,144,0)}50%{box-shadow:0 0 0 4px rgba(205,133,144,.09)}}
+@media(max-width:720px){.composer{border-radius:19px}.composer:focus-within{border-radius:19px}}
+@media(prefers-reduced-motion:reduce){.composer,.composer-wrap::before,#voice-input.is-listening{animation:none!important}.composer,.composer textarea,#web-search-btn,#voice-input,#send{transition:none!important}.composer:focus-within,#send:hover:not(:disabled){transform:none}}
