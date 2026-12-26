@@ -47,3 +47,32 @@ function renderRich(el,text){
   }
   flush();
 }
+
+/* Live typing: shows the reply while it is written, then hands back a normal response. */
+async function streamChat(bubbleEl,options){
+  const res=await fetch('/api/chat/stream',options);
+  if(!res.ok||!res.body)return res;
+  const content=bubbleEl.querySelector('.message-content');
+  const reader=res.body.getReader(),decoder=new TextDecoder();
+  let buffer='',text='',pending=false,finished=false;
+  const draw=()=>{
+    pending=false;if(finished)return;
+    const list=bubbleEl.parentElement;
+    const atEnd=list.scrollHeight-list.scrollTop-list.clientHeight<80;
+    bubbleEl.classList.remove('typing');renderRich(content,text);
+    if(atEnd)list.scrollTop=list.scrollHeight;
+  };
+  const reply=(body,status)=>{finished=true;return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});};
+  for(;;){
+    const {value,done}=await reader.read();
+    buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});
+    const lines=buffer.split('\n');buffer=lines.pop();
+    for(const line of lines){
+      if(!line)continue;const event=JSON.parse(line);
+      if(event.done)return reply(event.done,200);
+      if(event.error)return reply({detail:event.error},event.status);
+      text+=event.delta;if(!pending){pending=true;requestAnimationFrame(draw);}
+    }
+    if(done)return reply({detail:'Connection lost. Reopen the chat to see the reply.'},502);
+  }
+}
