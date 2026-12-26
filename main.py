@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, urllib.parse, time, hashlib, hmac, secrets, base64, uuid, logging, threading
+import contextvars, queue
+from fastapi.responses import StreamingResponse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -582,6 +584,24 @@ def _openai_messages(contents, system_instruction=None):
     return messages
 
 
+# Set only while /api/chat/stream is running; receives each new piece of the reply.
+_STREAM_SINK=contextvars.ContextVar("aether_stream_sink",default=None)
+
+def _read_stream(response, sink):
+    parts=[]
+    for raw in response:
+        line=raw.decode("utf-8",errors="replace").strip()
+        if not line.startswith("data:"): continue
+        data=line[5:].strip()
+        if data=="[DONE]": break
+        event=json.loads(data)
+        if event.get("error"): raise RuntimeError("connection error during reply stream")
+        choices=event.get("choices") or []
+        piece=((choices[0].get("delta") or {}).get("content")) if choices else None
+        if piece:
+            parts.append(piece); sink(piece)
+    return {"choices":[{"message":{"content":"".join(parts)}}]}
+
 def _provider_chat_completion(base_url, api_key, model, messages, temperature, max_output_tokens, provider):
     if not api_key:
         raise RuntimeError(provider+" API key is missing")
@@ -592,11 +612,13 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
     if provider=="OpenRouter":
         headers["HTTP-Referer"]="https://aether-web-st0b.onrender.com"
         headers["X-Title"]="AETHER"
+    sink=_STREAM_SINK.get()
+    if sink: payload["stream"]=True
     req=urllib.request.Request(base_url+"/chat/completions",data=json.dumps(payload).encode(),
                                headers=headers,method="POST")
     try:
         with urllib.request.urlopen(req,timeout=60) as response:
-            result=json.loads(response.read().decode("utf-8"))
+            result=_read_stream(response,sink) if sink else json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body=exc.read().decode("utf-8",errors="replace")
         try:
@@ -865,6 +887,28 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
         except Exception as exc:
             logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
     return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched,"error_code":error_code}
+
+@app.post("/api/chat/stream")
+def chat_stream(m: Msg, request: Request, pid=Depends(current_profile)):
+    events=queue.Queue()
+    def run():
+        _STREAM_SINK.set(lambda piece: events.put({"delta":piece}))
+        try:
+            events.put({"done":chat(m,request,pid)})
+        except HTTPException as exc:
+            events.put({"error":exc.detail,"status":exc.status_code})
+        except Exception as exc:
+            logger.error("Streaming chat failed: %s",str(exc)[:300])
+            events.put({"error":"Chat failed. Please try again.","status":500})
+    # The reply is still saved if the reader disconnects part way.
+    threading.Thread(target=run,daemon=True).start()
+    def lines():
+        while True:
+            event=events.get()
+            yield json.dumps(event)+"\n"
+            if "delta" not in event: return
+    return StreamingResponse(lines(),media_type="application/x-ndjson",
+                             headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
 
 @app.post("/api/chat/regenerate")
 def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_profile)):
