@@ -24,12 +24,19 @@
       else{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,d.r,0,7);ctx.fill();}
     }
   }
+  function greetingForNow(){
+    const hour=new Date().getHours();
+    if(hour>=5&&hour<12)return 'Good morning';
+    if(hour>=12&&hour<17)return 'Good afternoon';
+    return 'Good evening';
+  }
   function refresh(){
     const welcome=chatBox.querySelector('.welcome'),home=!!welcome;
-    if(welcome&&!welcome.querySelector('.home-hello')){
-      const hour=new Date().getHours(),hello=document.createElement('div');hello.className='home-hello';
-      hello.textContent=hour<5?'Up late?':hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
-      (welcome.querySelector('.welcome-copy')||welcome).prepend(hello);
+    if(welcome){
+      const target=welcome.querySelector('.welcome-copy')||welcome;
+      let hello=target.querySelector('.home-hello');
+      if(!hello){hello=document.createElement('div');hello.className='home-hello';target.prepend(hello);}
+      hello.textContent=greetingForNow();
     }
     toggle.hidden=!home;
     const run=home&&on&&!document.hidden;canvas.hidden=!run;
