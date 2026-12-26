@@ -832,3 +832,16 @@ select option{background:#04121c;color:#e9fdff}
 .source-chip:hover{border-color:rgba(255,213,74,.8);background:rgba(255,213,74,.16);box-shadow:0 0 12px rgba(255,213,74,.3)}
 @media(max-width:720px){#web-search-btn{min-width:42px;min-height:42px}.source-chip{max-width:160px}}
 @media(prefers-reduced-motion:reduce){#web-search-btn{transition:none}}
+
+/* Formatted replies */
+.message-content.rich{white-space:normal}
+.rich p{margin:0 0 10px;white-space:pre-wrap}
+.rich>:last-child{margin-bottom:0}
+.rich h4{margin:12px 0 6px;font-size:1.08em}
+.rich ul,.rich ol{margin:0 0 10px;padding-left:22px}
+.rich li{margin-bottom:4px}
+.rich code{font-family:ui-monospace,monospace;font-size:.92em;background:rgba(255,255,255,.09);border-radius:5px;padding:1px 4px}
+.code-box{margin:8px 0 10px;border:1px solid rgba(255,255,255,.14);border-radius:10px;overflow:hidden;background:#07070b}
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;font-size:11px;color:#aaa;background:rgba(255,255,255,.05)}
+.code-head button{min-height:30px;padding:4px 10px;border:1px solid rgba(255,255,255,.16);border-radius:7px;background:none;color:inherit;cursor:pointer}
+.code-box pre{margin:0;padding:10px;overflow-x:auto;white-space:pre;font:12px/1.5 ui-monospace,monospace;color:#e8e8e8}
