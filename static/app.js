@@ -168,9 +168,8 @@ input.addEventListener('input',()=>{input.style.height='auto';input.style.height
 const voiceButton=document.getElementById('voice-input');
 const voiceStatus=document.getElementById('voice-status');
 const SpeechRecognitionAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
-// App detection lives only in /static/app-mode.js. Voice input is for the website, not the app.
+// App detection lives only in /static/app-mode.js. The app uses recording + server transcription.
 const nativeApp=window.AETHER_APP===true||document.documentElement.classList.contains('is-app');
-if(nativeApp){voiceButton?.remove();voiceStatus?.remove();}
 let voiceRecognition=null,voiceBaseText='',voiceLastError='',voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceTimer=null,voiceBusy=false;
 function setVoiceStatus(message){if(voiceStatus)voiceStatus.textContent=message||'';}
 function setVoiceListening(listening){
@@ -247,7 +246,9 @@ async function startRecorderVoice(){
     const name=error?.name||'UnknownError';
     if(name==='NotAllowedError'||name==='SecurityError'){
       const permission=await microphonePermissionState();
-      if(!window.isSecureContext){
+      if(nativeApp){
+        setVoiceStatus('Allow mic in Settings › Apps › AETHER');
+      }else if(!window.isSecureContext){
         setVoiceStatus('Microphone blocked: AETHER is not running in a secure HTTPS context');
       }else if(permission==='denied'){
         setVoiceStatus('Android/Chrome reports microphone permission denied · open AETHER site settings and allow Microphone');
