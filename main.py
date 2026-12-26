@@ -495,42 +495,23 @@ def _category_for_text(text):
     return None
 
 def _extract_explicit_facts(text):
-    facts=[]
-    # Explicit favorite/favourite sport phrasing is saved deterministically (no model call).
-    patterns=[r"(?:my|the)\s+(?:favorite|favourite|fav)\s+sport\s+(?:is|:|=)\s*([\w -]{2,40})",
-             r"(?:i|we)\s+(?:really\s+)?(?:love|like)\s+([\w -]{2,30})\s+(?:the\s+)?(?:most|best)"]
-    for pat in patterns:
-        m=re.search(pat,text.strip(),re.I)
+    # Save only clear "my favorite X is Y" sentences (no model call).
+    # Loose phrases like "I like your answer" are deliberately ignored.
+    facts = []
+    kinds = (
+        ("sport", "favorite_sport", "favorite sport"),
+        ("game", "favorite_game", "favorite game"),
+        ("team", "favorite_team", "favorite team"),
+        ("footballer|player|person|celebrity", "favorite_person", "favorite footballer/player"),
+    )
+    for words, category, label in kinds:
+        m = re.search(
+            rf"\bmy\s+(?:favorite|favourite|fav)\s+(?:{words})\s+(?:is\b|:|=)\s*([\w][\w .-]{{0,40}})",
+            text, re.I)
         if m:
-            value=m.group(1).strip(" .,!?:;\"'").lower()
-            value=re.sub(r"\s+"," ",value)
-            if value and len(value)<=40:
-                facts.append(("favorite_sport", "favorite sport: "+value)); break
-    # Simple explicit statements like “I love football” or “I like football”.
-    if not facts:
-        m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|enjoy|prefer)|my\s+fav(?:orite|ourite)?\s+sport\s+is)\s+([\w-]{2,25})\b",text.strip(),re.I)
-        if m:
-            value=m.group(1).lower()
-            if value in {"football","soccer","cricket","basketball","tennis","badminton","hockey","volleyball","rugby","baseball","boxing","golf"}:
-                facts.append(("favorite_sport", "favorite sport: "+value))
-    # Save explicitly stated games/interests independent of model extraction.
-    m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|enjoy|play)|my\s+(?:favorite|favourite|fav)\s+game\s+is)\s+([A-Za-z][A-Za-z0-9 .\-]{1,40})",text.strip(),re.I)
-    if m:
-        value=m.group(1).strip(" .,!?:;").lower()
-        value=re.sub(r"\s+"," ",value)
-        if value and value not in {"bro","gaming","games","football","soccer","cricket"}:
-            facts.append(("favorite_game", "favorite game: "+value))
-    # Save explicitly stated favorite player/person, independent of model extraction.
-    m=re.search(r"(?:my|the)\s+(?:favorite|favourite|fav)\s+(?:footballer|player|person|celebrity)\s+(?:is|:|=)\s+([A-Za-z][A-Za-z0-9 .\-]{1,50})",text.strip(),re.I)
-    if m:
-        value=m.group(1).strip(" .,!?:;")
-        facts.append(("favorite_person", "favorite footballer/player: "+value))
-    if not any(cat=="favorite_person" for cat,_ in facts):
-        m=re.search(r"\b(?:i\s+(?:really\s+)?(?:love|like|admire)|my\s+(?:favorite|favourite|fav)\s+(?:footballer|player)\s+is)\s+([A-Za-z][A-Za-z0-9 .\-]{1,40})",text.strip(),re.I)
-        if m:
-            value=m.group(1).strip(" .,!?:;")
-            if value.lower() not in {"football","soccer","cricket","basketball","tennis","gaming"}:
-                facts.append(("favorite_person", "favorite footballer/player: "+value))
+            value = re.split(r"\.\s|\s+(?:and|but)\s+", m.group(1))[0].strip(" .-")
+            if value:
+                facts.append((category, f"{label}: {value.lower()}"))
     return facts
 
 def save_explicit_memories(text, profile_id):
