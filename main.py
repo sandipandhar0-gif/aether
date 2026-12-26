@@ -847,7 +847,8 @@ def _friendly_reply_suffix(error_code):
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _ai_rate_limit("chat", pid, request, 30)
-    user=m.content.strip()
+    memory_source=m.content.strip()
+    user=memory_source
     if not user and not m.attachments: return {"reply":"","recalled":[],"sources":[],"searched":False}
     chat_id=(m.chat_id or "").strip()
     image_parts=[]
@@ -912,8 +913,9 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
         else:
             c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(now,chat_id,pid))
     # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on an AI call.
-    try: save_explicit_memories(user,pid)
-    except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
+    if memory_source:
+        try: save_explicit_memories(memory_source,pid)
+        except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
     recalled=recall(user,pid)
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     with conn() as c:
@@ -944,9 +946,9 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id,search_meta) VALUES (%s,%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id,search_meta))
     # Run broad memory extraction in the background so a second model call
     # cannot hold up an otherwise successful chat response.
-    if not reply.startswith("I couldn't get a response"):
+    if memory_source and not reply.startswith("I couldn't get a response"):
         try:
-            _MEMORY_EXECUTOR.submit(store_memories,user,pid)
+            _MEMORY_EXECUTOR.submit(store_memories,memory_source,pid)
         except Exception as exc:
             logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
     return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched,"error_code":error_code}
