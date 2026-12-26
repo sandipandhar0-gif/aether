@@ -41,3 +41,6 @@ html.is-app .composer-bottom{flex:0 0 auto;gap:4px;padding:0;margin:0}
 html.is-app #web-search-btn,html.is-app #talk-mode,html.is-app #voice-input,html.is-app #send{width:36px;height:36px;min-width:36px;min-height:36px;flex:0 0 36px;margin:0;padding:0}
 html.is-app .voice-status:empty{display:none}
 html.is-app .voice-status{max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+/* App only: no yellow box around the typing area. */
+html.is-app .composer textarea:focus,html.is-app .composer textarea:focus-visible{outline:none!important;box-shadow:none!important;border-color:transparent!important}
