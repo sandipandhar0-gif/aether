@@ -844,6 +844,53 @@ def _friendly_reply_suffix(error_code):
         "network": " (The AI service is unreachable right now.)",
     }.get(error_code, "")
 
+def _extract_office_text(name, raw):
+    """Extract readable text from common Office Open XML files without writing uploads to disk."""
+    from io import BytesIO
+    from zipfile import ZipFile, BadZipFile
+    import xml.etree.ElementTree as ET
+    try:
+        with ZipFile(BytesIO(raw)) as archive:
+            members=archive.infolist()
+            if sum(item.file_size for item in members)>25*1024*1024:
+                raise ValueError("expanded document is too large")
+            suffix=Path(name).suffix.lower()
+            if suffix==".docx":
+                root=ET.fromstring(archive.read("word/document.xml"))
+                values=[node.text or "" for node in root.iter() if node.tag.endswith("}t")]
+                return "\n".join(value for value in values if value).strip()
+            if suffix==".pptx":
+                slides=sorted(item.filename for item in members if re.fullmatch(r"ppt/slides/slide[0-9]+\.xml",item.filename))
+                parts=[]
+                for slide in slides[:60]:
+                    root=ET.fromstring(archive.read(slide))
+                    parts.extend(node.text or "" for node in root.iter() if node.tag.endswith("}t"))
+                return "\n".join(value for value in parts if value).strip()
+            if suffix==".xlsx":
+                strings=[]
+                if "xl/sharedStrings.xml" in archive.namelist():
+                    root=ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                    strings=["".join(node.text or "" for node in item.iter() if node.tag.endswith("}t")) for item in root]
+                sheets=sorted(item.filename for item in members if re.fullmatch(r"xl/worksheets/sheet[0-9]+\.xml",item.filename))
+                rows=[]
+                for sheet in sheets[:20]:
+                    root=ET.fromstring(archive.read(sheet))
+                    for cell in root.iter():
+                        if not cell.tag.endswith("}c"):
+                            continue
+                        value=next((node.text for node in cell if node.tag.endswith("}v")),None)
+                        if value is None:
+                            continue
+                        if cell.attrib.get("t")=="s":
+                            try: value=strings[int(value)]
+                            except (ValueError,IndexError): pass
+                        rows.append(str(value))
+                return "\n".join(rows).strip()
+    except (BadZipFile,KeyError,ET.ParseError) as exc:
+        raise ValueError("file is not a valid Office document") from exc
+    raise ValueError("unsupported Office document")
+
+
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _ai_rate_limit("chat", pid, request, 30)
@@ -891,14 +938,20 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
             text_types={"text/plain","text/markdown","text/csv","text/tab-separated-values","application/json","application/xml","text/xml"}
             text_exts={".txt",".md",".csv",".tsv",".json",".xml",".html",".htm",".css",".js",".ts",".tsx",".jsx",".py",".java",".c",".cpp",".h",".go",".rs",".sql",".yaml",".yml",".toml",".ini",".log"}
             suffix=Path(name).suffix.lower()
-            if mime in text_types or suffix in text_exts:
+            if suffix in {".docx",".pptx",".xlsx"}:
+                try:
+                    extracted=_extract_office_text(name,raw)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400,detail=f"{name}: {str(exc)}.")
+                attachment_notes.append(f"[Office document: {name}]\\n{extracted[:30000] or '(No readable text found.)'}")
+            elif mime in text_types or suffix in text_exts:
                 try:
                     extracted=raw.decode("utf-8-sig")
                 except UnicodeDecodeError:
                     raise HTTPException(status_code=415,detail=f"{name}: this text file is not UTF-8 encoded.")
-                attachment_notes.append(f"[File: {name}]\n{extracted[:30000]}")
+                attachment_notes.append(f"[File: {name}]\\n{extracted[:30000]}")
             else:
-                raise HTTPException(status_code=415,detail=f"{name}: this file type is not supported yet. Try PDF, an image, or a text/code file.")
+                raise HTTPException(status_code=415,detail=f"{name}: this file type is not supported yet. Try PDF, an image, Office documents, or a text/code file.")
     if attachment_notes:
         user=(user+"\n\n" if user else "Please review the attached files.\n\n")+"\n\n".join(attachment_notes)
     if not chat_id: raise HTTPException(status_code=400,detail="chat_id is required")
