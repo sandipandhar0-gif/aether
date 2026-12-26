@@ -243,7 +243,23 @@ def _rate_limit(key, limit, window, message=None):
     _RATE_HITS[key] = hits
 
 def _client_key(request):
-    return request.client.host if request is not None and request.client else "unknown"
+    if request is None:
+        return "unknown"
+    # Render serves traffic through Cloudflare, which sets this header to the
+    # visitor's real IP. It is only trusted when running on Render.
+    import os  # local: the limiter tests load this function on its own
+    if os.getenv("RENDER") == "true":
+        ip = request.headers.get("cf-connecting-ip", "").strip()
+        if ip:
+            return ip
+    return request.client.host if request.client else "unknown"
+
+def _ai_rate_limit(action, pid, request, limit):
+    ip = _client_key(request)
+    # IP-only cap: deleting cookies gives a new guest ID but not a new IP.
+    # It is double the per-profile limit so people on shared Wi-Fi have room.
+    _rate_limit(f"{action}-ip:{ip}", limit * 2, 60)
+    _rate_limit(f"{action}:{pid}:{ip}", limit, 60)
 
 def _check_auth_attempt(request, action, username):
     ip = _client_key(request)
@@ -329,7 +345,7 @@ def readyz():
 
 @app.post("/api/voice/transcribe")
 async def transcribe_voice(request: Request, pid=Depends(current_profile)):
-    _rate_limit(f"voice:{pid}:{_client_key(request)}", 20, 60)
+    _ai_rate_limit("voice", pid, request, 20)
     # Audio is processed in memory only; never write recordings to disk or chat history.
     mime_type=request.headers.get("content-type","").split(";",1)[0].strip().lower()
     allowed_types={"audio/webm","audio/ogg","audio/mp4","audio/wav","audio/mpeg","audio/aac","audio/flac"}
@@ -797,7 +813,7 @@ def _friendly_reply_suffix(error_code):
 
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
-    _rate_limit(f"chat:{pid}:{_client_key(request)}", 30, 60)
+    _ai_rate_limit("chat", pid, request, 30)
     user=m.content.strip()
     if not user: return {"reply":"","recalled":[],"sources":[],"searched":False}
     chat_id=(m.chat_id or "").strip()
@@ -852,7 +868,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
 
 @app.post("/api/chat/regenerate")
 def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_profile)):
-    _rate_limit(f"regen:{pid}:{_client_key(request)}", 20, 60)
+    _ai_rate_limit("regen", pid, request, 20)
     chat_id=(m.chat_id or "").strip()
     if not chat_id:
         raise HTTPException(status_code=400, detail="chat_id is required")
