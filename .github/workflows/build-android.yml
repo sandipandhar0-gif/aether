@@ -52,6 +52,11 @@ jobs:
           AETHER_WEB_URL: ${{ inputs.aether_web_url || vars.AETHER_WEB_URL || 'https://aether-web-st0b.onrender.com' }}
         run: npx cap sync android
 
+      - name: Allow microphone
+        run: |
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep RECORD_AUDIO android/app/src/main/AndroidManifest.xml
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
