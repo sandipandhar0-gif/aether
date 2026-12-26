@@ -24,6 +24,7 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -150,6 +151,7 @@ def _prune_expired_sessions():
 
 class Msg(BaseModel):
     content: str = Field(max_length=8000)
+    attachments: list[dict] = Field(default_factory=list, max_length=4)
     chat_id: str | None = Field(default=None, max_length=80)
     # None = auto-detect search intent, True/False = force the toggle state.
     web_search: bool | None = None
@@ -577,10 +579,16 @@ def _openai_messages(contents, system_instruction=None):
         role=item.get("role","user")
         role="assistant" if role in ("model","assistant") else "user"
         parts=item.get("parts") or []
-        content="\n".join(str(part.get("text","")) for part in parts
-                           if isinstance(part,dict) and part.get("text") is not None).strip()
-        if content:
+        text_parts=[str(part.get("text","")) for part in parts
+                    if isinstance(part,dict) and part.get("text") is not None]
+        image_parts=[{"type":"image_url","image_url":{"url":part["image_url"]}}
+                     for part in parts if isinstance(part,dict) and isinstance(part.get("image_url"),str)]
+        text_content="\n".join(text_parts).strip()
+        if image_parts:
+            content=([{"type":"text","text":text_content}] if text_content else [])+image_parts
             messages.append({"role":role,"content":content})
+        elif text_content:
+            messages.append({"role":role,"content":text_content})
     return messages
 
 
@@ -651,15 +659,18 @@ def aether_generate(contents, system_instruction=None, temperature=0.7, max_outp
         except Exception as exc:
             logger.warning("Tavily search failed; answering without live results: %s",str(exc)[:200])
             search_note="\n\nNote: Live web search was unavailable for this response, so the answer may not reflect the latest information."
+    has_images=any(isinstance(part,dict) and isinstance(part.get("image_url"),str)
+                   for item in (contents or []) for part in (item.get("parts") or []))
     messages=_openai_messages(contents,system_instruction)
+    model=GROQ_VISION_MODEL if has_images else GROQ_MODEL
     try:
-        answer=_provider_chat_completion("https://api.groq.com/openai/v1",GROQ_API_KEY,GROQ_MODEL,
+        answer=_provider_chat_completion("https://api.groq.com/openai/v1",GROQ_API_KEY,model,
                                          messages,temperature,max_output_tokens,"Groq")
     except Exception as groq_exc:
         message=str(groq_exc).lower()
         transient=any(code in message for code in ("http 429","http 500","http 502","http 503","http 504",
                                                     "timed out","timeout","connection","temporarily unavailable"))
-        if not (transient and OPENROUTER_API_KEY):
+        if not (transient and OPENROUTER_API_KEY and not has_images):
             raise
         logger.warning("Groq temporarily unavailable; trying OpenRouter fallback: %s",str(groq_exc)[:180])
         try:
@@ -833,12 +844,116 @@ def _friendly_reply_suffix(error_code):
         "network": " (The AI service is unreachable right now.)",
     }.get(error_code, "")
 
+def _extract_office_text(name, raw):
+    """Extract readable text from common Office Open XML files without writing uploads to disk."""
+    from io import BytesIO
+    from zipfile import ZipFile, BadZipFile
+    import xml.etree.ElementTree as ET
+    try:
+        with ZipFile(BytesIO(raw)) as archive:
+            members=archive.infolist()
+            if sum(item.file_size for item in members)>25*1024*1024:
+                raise ValueError("expanded document is too large")
+            suffix=Path(name).suffix.lower()
+            if suffix==".docx":
+                root=ET.fromstring(archive.read("word/document.xml"))
+                values=[node.text or "" for node in root.iter() if node.tag.endswith("}t")]
+                return "\n".join(value for value in values if value).strip()
+            if suffix==".pptx":
+                slides=sorted(item.filename for item in members if re.fullmatch(r"ppt/slides/slide[0-9]+\.xml",item.filename))
+                parts=[]
+                for slide in slides[:60]:
+                    root=ET.fromstring(archive.read(slide))
+                    parts.extend(node.text or "" for node in root.iter() if node.tag.endswith("}t"))
+                return "\n".join(value for value in parts if value).strip()
+            if suffix==".xlsx":
+                strings=[]
+                if "xl/sharedStrings.xml" in archive.namelist():
+                    root=ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                    strings=["".join(node.text or "" for node in item.iter() if node.tag.endswith("}t")) for item in root]
+                sheets=sorted(item.filename for item in members if re.fullmatch(r"xl/worksheets/sheet[0-9]+\.xml",item.filename))
+                rows=[]
+                for sheet in sheets[:20]:
+                    root=ET.fromstring(archive.read(sheet))
+                    for cell in root.iter():
+                        if not cell.tag.endswith("}c"):
+                            continue
+                        value=next((node.text for node in cell if node.tag.endswith("}v")),None)
+                        if value is None:
+                            continue
+                        if cell.attrib.get("t")=="s":
+                            try: value=strings[int(value)]
+                            except (ValueError,IndexError): pass
+                        rows.append(str(value))
+                return "\n".join(rows).strip()
+    except (BadZipFile,KeyError,ET.ParseError) as exc:
+        raise ValueError("file is not a valid Office document") from exc
+    raise ValueError("unsupported Office document")
+
+
 @app.post("/api/chat")
 def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     _ai_rate_limit("chat", pid, request, 30)
-    user=m.content.strip()
-    if not user: return {"reply":"","recalled":[],"sources":[],"searched":False}
+    memory_source=m.content.strip()
+    user=memory_source
+    if not user and not m.attachments: return {"reply":"","recalled":[],"sources":[],"searched":False}
     chat_id=(m.chat_id or "").strip()
+    image_parts=[]
+    attachment_notes=[]
+    total_attachment_bytes=0
+    for item in m.attachments:
+        if not isinstance(item,dict):
+            raise HTTPException(status_code=400,detail="Invalid attachment.")
+        name=str(item.get("name") or "attachment")[:180]
+        mime=str(item.get("mime_type") or "application/octet-stream").lower().split(";",1)[0]
+        data_url=item.get("data")
+        if not isinstance(data_url,str) or "," not in data_url or not data_url.startswith("data:"):
+            raise HTTPException(status_code=400,detail=f"{name}: attachment data is invalid.")
+        header,encoded=data_url.split(",",1)
+        try:
+            raw=base64.b64decode(encoded,validate=True)
+        except Exception:
+            raise HTTPException(status_code=400,detail=f"{name}: attachment data is invalid.")
+        total_attachment_bytes+=len(raw)
+        if len(raw)>5*1024*1024 or total_attachment_bytes>12*1024*1024:
+            raise HTTPException(status_code=413,detail="Attachments exceed the 12 MB total limit (5 MB per file).")
+        if mime.startswith("image/"):
+            if mime not in {"image/jpeg","image/png","image/webp","image/gif"}:
+                raise HTTPException(status_code=415,detail=f"{name}: use JPG, PNG, WEBP or GIF images.")
+            image_parts.append({"image_url":"data:"+mime+";base64,"+base64.b64encode(raw).decode("ascii")})
+            attachment_notes.append(f"[Image attached: {name}]")
+        elif mime=="application/pdf" or name.lower().endswith(".pdf"):
+            try:
+                from pypdf import PdfReader
+                from io import BytesIO
+                reader=PdfReader(BytesIO(raw))
+                extracted="\n".join(page.extract_text() or "" for page in reader.pages[:40]).strip()
+            except Exception as exc:
+                raise HTTPException(status_code=400,detail=f"{name}: could not read this PDF ({str(exc)[:100]}).")
+            if not extracted:
+                attachment_notes.append(f"[PDF attached: {name}; no selectable text was found. Scanned PDFs are not readable yet.]")
+            else:
+                attachment_notes.append(f"[PDF: {name}]\n{extracted[:30000]}")
+        else:
+            text_types={"text/plain","text/markdown","text/csv","text/tab-separated-values","application/json","application/xml","text/xml"}
+            text_exts={".txt",".md",".csv",".tsv",".json",".xml",".html",".htm",".css",".js",".ts",".tsx",".jsx",".py",".java",".c",".cpp",".h",".go",".rs",".sql",".yaml",".yml",".toml",".ini",".log"}
+            suffix=Path(name).suffix.lower()
+            if suffix in {".docx",".pptx",".xlsx"}:
+                try:
+                    extracted=_extract_office_text(name,raw)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400,detail=f"{name}: {str(exc)}.")
+                attachment_notes.append(f"[Office document: {name}]\\n{extracted[:30000] or '(No readable text found.)'}")
+            elif mime in text_types or suffix in text_exts:
+                try:
+                    extracted=raw.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    raise HTTPException(status_code=415,detail=f"{name}: this text file is not UTF-8 encoded.")
+                attachment_notes.append(f"[File: {name}]\\n{extracted[:30000]}")
+            else:
+                raise HTTPException(status_code=415,detail=f"{name}: this file type is not supported yet. Try PDF, an image, Office documents, or a text/code file.")
+    if attachment_notes:
+        user=(user+"\n\n" if user else "Please review the attached files.\n\n")+"\n\n".join(attachment_notes)
     if not chat_id: raise HTTPException(status_code=400,detail="chat_id is required")
     with conn() as c:
         owned=c.execute("SELECT id,title FROM chats WHERE id=%s AND profile_id=%s",(chat_id,pid)).fetchone()
@@ -851,14 +966,17 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
         else:
             c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s",(now,chat_id,pid))
     # Save simple, explicit preferences immediately so they survive refresh/restart and don't depend on an AI call.
-    try: save_explicit_memories(user,pid)
-    except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
+    if memory_source:
+        try: save_explicit_memories(memory_source,pid)
+        except Exception as exc: logger.warning("Explicit memory save failed: %s", str(exc)[:160])
     recalled=recall(user,pid)
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     with conn() as c:
         recent=c.execute("SELECT role,content FROM messages WHERE profile_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 20",(pid,chat_id)).fetchall()
     recent=list(reversed(recent))
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
+    if image_parts and contents:
+        contents[-1]["parts"].extend(image_parts)
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
     web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
@@ -881,9 +999,9 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     with conn() as c: c.execute("INSERT INTO messages (role,content,created,profile_id,chat_id,search_meta) VALUES (%s,%s,%s,%s,%s,%s)",("assistant",reply,datetime.now().isoformat(timespec="seconds"),pid,chat_id,search_meta))
     # Run broad memory extraction in the background so a second model call
     # cannot hold up an otherwise successful chat response.
-    if not reply.startswith("I couldn't get a response"):
+    if memory_source and not reply.startswith("I couldn't get a response"):
         try:
-            _MEMORY_EXECUTOR.submit(store_memories,user,pid)
+            _MEMORY_EXECUTOR.submit(store_memories,memory_source,pid)
         except Exception as exc:
             logger.warning("Memory extraction scheduling failed: %s", str(exc)[:200])
     return {"reply":reply,"recalled":recalled,"sources":sources,"searched":searched,"error_code":error_code}
