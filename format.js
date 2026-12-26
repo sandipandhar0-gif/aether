@@ -1,0 +1,49 @@
+/* Shows AETHER replies with headings, lists, bold text and code boxes.
+   Builds DOM nodes only (never innerHTML), so reply text cannot run as HTML. */
+function copyText(text){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(text);
+  const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;opacity:0';
+  document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();
+  return ok?Promise.resolve():Promise.reject();
+}
+function addInline(node,text){
+  text.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*)/).forEach(part=>{
+    if(!part)return;
+    let tag=null,body=part;
+    if(/^`[^`]+`$/.test(part)){tag='code';body=part.slice(1,-1);}
+    else if(/^\*\*.+\*\*$/.test(part)){tag='strong';body=part.slice(2,-2);}
+    if(!tag){node.append(body);return;}
+    const el=document.createElement(tag);el.textContent=body;node.append(el);
+  });
+}
+function codeBox(code,lang){
+  const box=document.createElement('div');box.className='code-box';
+  const head=document.createElement('div');head.className='code-head';
+  const name=document.createElement('span');name.textContent=lang||'code';
+  const btn=document.createElement('button');btn.type='button';btn.textContent='Copy code';
+  btn.addEventListener('click',()=>copyText(code).then(()=>btn.textContent='Copied',()=>btn.textContent='Copy failed')
+    .finally(()=>setTimeout(()=>btn.textContent='Copy code',1500)));
+  const pre=document.createElement('pre');pre.textContent=code;
+  head.append(name,btn);box.append(head,pre);return box;
+}
+function renderRich(el,text){
+  text=String(text??'');el.dataset.raw=text;el.textContent='';el.classList.add('rich');
+  const lines=text.split('\n');let para=[],list=null;
+  const flush=()=>{if(!para.length)return;const p=document.createElement('p');addInline(p,para.join('\n'));el.append(p);para=[];};
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];let m;
+    if((m=line.match(/^\s*```\s*([\w+#-]*)\s*$/))){
+      flush();list=null;const code=[];
+      while(++i<lines.length&&!/^\s*```\s*$/.test(lines[i]))code.push(lines[i]);
+      el.append(codeBox(code.join('\n'),m[1]));
+    }else if((m=line.match(/^#{1,4}\s+(.*)$/))){
+      flush();list=null;const h=document.createElement('h4');addInline(h,m[1]);el.append(h);
+    }else if((m=line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/))){
+      flush();const tag=m[2]?'OL':'UL';
+      if(!list||list.tagName!==tag){list=document.createElement(tag);if(m[2])list.start=Number(m[2]);el.append(list);}
+      const li=document.createElement('li');addInline(li,m[3]);list.append(li);
+    }else if(!line.trim()){flush();list=null;}
+    else{list=null;para.push(line);}
+  }
+  flush();
+}
