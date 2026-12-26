@@ -1,6 +1,5 @@
-/* New home screen (app only): greeting and falling snow, rain or stars by season. */
+/* New home screen : greeting and falling snow, rain or stars by season. */
 (function(){
-  if(!window.AETHER_APP)return;
   const chatBox=document.getElementById('chat');
   const month=new Date().getMonth();
   const kind=(month>=10||month<=1)?'snow':(month>=5&&month<=8)?'rain':'stars';
