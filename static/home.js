@@ -47,4 +47,5 @@
   new MutationObserver(refresh).observe(chatBox,{childList:true});
   document.addEventListener('visibilitychange',refresh);
   refresh();
+  window.setInterval(refresh,60*1000);
 })();
