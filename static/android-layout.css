@@ -44,3 +44,7 @@ html.is-app .voice-status{max-width:70px;overflow:hidden;white-space:nowrap;text
 
 /* App only: no yellow box around the typing area. */
 html.is-app .composer textarea:focus,html.is-app .composer textarea:focus-visible{outline:none!important;box-shadow:none!important;border-color:transparent!important}
+
+/* App only: show the full mic status on its own line above the message box. */
+html.is-app .composer{position:relative;overflow:visible}
+html.is-app .voice-status:not(:empty){position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-width:none;white-space:normal;padding:7px 12px;border-radius:12px;background:#17161a;color:#eee6d9;font-size:12px;text-align:center}
