@@ -86,3 +86,82 @@
 @media(prefers-reduced-motion:reduce){
   .new-chat-btn,.new-chat-btn::after,.conversation-item,.refresh-btn,.menu-btn{transition:none}
 }
+
+
+/* Composer polish: quiet focus treatment and clearly grouped message tools. */
+.composer textarea,
+.composer textarea:focus,
+.composer textarea:focus-visible,
+#input,
+#input:focus,
+#input:focus-visible{
+  outline:0!important;
+  box-shadow:none!important;
+  border:0!important;
+  -webkit-appearance:none;
+  appearance:none;
+}
+.composer-bottom{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.composer-tools{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+}
+.composer-tools .composer-tool,
+.composer-tools #web-search-btn,
+.composer-tools #voice-input{
+  width:36px;
+  height:34px;
+  min-width:36px;
+  min-height:34px;
+  display:grid;
+  place-items:center;
+  padding:0;
+  border:1px solid rgba(201,181,151,.14);
+  border-radius:11px;
+  background:rgba(255,244,224,.035);
+  color:#b9ad9b;
+  font-size:14px;
+  line-height:1;
+  transition:background .2s ease,border-color .2s ease,color .2s ease,transform .2s ease;
+}
+.composer-tools .composer-tool:hover,
+.composer-tools #web-search-btn:hover,
+.composer-tools #voice-input:hover:not(:disabled){
+  background:rgba(201,181,151,.10);
+  border-color:rgba(201,181,151,.28);
+  color:#eadbc5;
+  transform:translateY(-1px);
+}
+.composer-tools #web-search-btn.is-on,
+.composer-tools #voice-input.is-listening{
+  border-color:rgba(201,181,151,.32);
+  background:rgba(201,181,151,.12);
+  color:#e6cda9;
+}
+.composer-tools button:focus-visible,
+#send:focus-visible{
+  outline:2px solid rgba(201,181,151,.55);
+  outline-offset:2px;
+}
+#send{flex:0 0 36px;width:36px;height:36px;min-width:36px;min-height:36px}
+@media(max-width:720px){
+  .composer-bottom{gap:8px}
+  .composer-tools{gap:5px}
+  .composer-tools .composer-tool,
+  .composer-tools #web-search-btn,
+  .composer-tools #voice-input{width:34px;height:34px;min-width:34px;min-height:34px}
+  #send{flex-basis:36px;width:36px;height:36px;min-width:36px;min-height:36px}
+}
+@media(max-width:360px){
+  .composer-tools{gap:3px}
+  .composer-tools .composer-tool,
+  .composer-tools #web-search-btn,
+  .composer-tools #voice-input{width:31px;height:31px;min-width:31px;min-height:31px}
+}
