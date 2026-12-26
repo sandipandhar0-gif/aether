@@ -518,20 +518,19 @@ def _extract_explicit_facts(text):
     # Save only clear "my favorite X is Y" sentences (no model call).
     # Loose phrases like "I like your answer" are deliberately ignored.
     facts = []
-    kinds = (
-        ("sport", "favorite_sport", "favorite sport"),
-        ("game", "favorite_game", "favorite game"),
-        ("team", "favorite_team", "favorite team"),
-        ("footballer|player|person|celebrity", "favorite_person", "favorite footballer/player"),
-    )
-    for words, category, label in kinds:
-        m = re.search(
-            rf"\bmy\s+(?:favorite|favourite|fav)\s+(?:{words})\s+(?:is\b|:|=)\s*([\w][\w .-]{{0,40}})",
-            text, re.I)
-        if m:
-            value = re.split(r"\.\s|\s+(?:and|but)\s+", m.group(1))[0].strip(" .-")
-            if value:
-                facts.append((category, f"{label}: {value.lower()}"))
+    labels = {"footballer": "footballer/player", "player": "footballer/player",
+              "person": "footballer/player", "celebrity": "footballer/player"}
+    for m in re.finditer(
+            r"\bmy\s+(?:favorite|favourite|fav)\s+([a-z]+)\s+(?:is\b|:|=)\s*([\w][\w .-]{0,40})",
+            text, re.I):
+        kind = m.group(1).lower()
+        value = re.split(r"\.\s|\s+(?:and|but)\s+", m.group(2))[0].strip(" .-")
+        if value:
+            category = "favorite_person" if kind in labels else "favorite_" + kind
+            facts.append((category, f"favorite {labels.get(kind, kind)}: {value.lower()}"))
+    note = re.match(r"\s*(?:(?:please|pls|plz)\s+)?remember(?:\s+that|\s*:|\s*,)?\s+([^?]{3,200})$", text, re.I)
+    if note and not facts and not re.match(r"(?:when|what|who|how|if)\b", note.group(1), re.I):
+        facts.append(("note", "asked to remember: " + note.group(1).strip()))
     return facts
 
 def save_explicit_memories(text, profile_id):
@@ -541,7 +540,8 @@ def save_explicit_memories(text, profile_id):
         for category, memory in facts:
             # Replace an outdated fact in this category for this profile only.
             prefix=memory.split(":",1)[0]+":"
-            c.execute("DELETE FROM memories WHERE profile_id=%s AND text ILIKE %s",(profile_id,prefix+"%"))
+            if category!="note":
+                c.execute("DELETE FROM memories WHERE profile_id=%s AND text ILIKE %s",(profile_id,prefix+"%"))
             c.execute("INSERT INTO memories (text,created,profile_id) VALUES (%s,%s,%s) ON CONFLICT (profile_id,text) DO NOTHING",(memory,datetime.now().isoformat(timespec="seconds"),profile_id))
     return len(facts)
 
@@ -565,9 +565,11 @@ def recall(query, profile_id, limit=8):
         score=len(words & tokens)
         if category in categories: score+=5
         if profile_question: score+=2
-        if score: scored.append((score,memory))
-    scored.sort(key=lambda item:(-item[0],item[1].lower()))
-    return [memory for _,memory in scored[:limit]]
+        scored.append((score,memory))
+    # Stable sort: best matches first, then newest. Keyword matching alone
+    # missed things like "what is my fav food" for "likes biryani".
+    scored.sort(key=lambda item:-item[0])
+    return [memory for _,memory in scored[:max(limit,30)]]
 
 def _openai_messages(contents, system_instruction=None):
     messages=[]
