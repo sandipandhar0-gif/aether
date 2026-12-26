@@ -31,3 +31,13 @@ body{overflow-x:hidden}
   .welcome .suggestions{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* App only (html.is-app is set by app-mode.js). The website is not affected. */
+html.is-app .welcome-visual{display:none}
+html.is-app .composer-wrap{padding:0 8px max(8px,env(safe-area-inset-bottom))}
+html.is-app .composer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;border-radius:24px}
+html.is-app .composer textarea{flex:1 1 0;width:0;min-width:0;min-height:36px;padding:7px 4px;line-height:22px}
+html.is-app .composer-bottom{flex:0 0 auto;gap:4px;padding:0;margin:0}
+html.is-app #web-search-btn,html.is-app #talk-mode,html.is-app #voice-input,html.is-app #send{width:36px;height:36px;min-width:36px;min-height:36px;flex:0 0 36px;margin:0;padding:0}
+html.is-app .voice-status:empty{display:none}
+html.is-app .voice-status{max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
