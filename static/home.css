@@ -13,3 +13,8 @@
 .chat .welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .chat .welcome-copy{width:100%;max-width:760px;margin:0 auto;text-align:center}
 .chat .welcome-copy p,.chat .welcome h1{margin-left:auto;margin-right:auto}
+
+/* App only: no blur or moving backgrounds, which are slow on phones. */
+html.is-app *,html.is-app *::before,html.is-app *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.is-app .chat:has(.welcome){animation:none!important;background-size:auto}
+html.is-app body::before,html.is-app body::after,html.is-app .main::before,html.is-app .main::after,html.is-app .chat::before,html.is-app .chat::after{animation:none!important}

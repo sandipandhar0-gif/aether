@@ -1,4 +1,4 @@
-const CACHE='aether-shell-v99';
+const CACHE='aether-shell-v100';
 const SHELL=['/','/static/style.css?v=47','/static/composer-premium.css?v=3','/static/welcome.css?v=1','/static/chrome-refinement.css?v=1','/static/android-layout.css?v=3','/static/app-mode.js?v=1','/static/format.js?v=2','/static/wake.js?v=1','/static/app.js?v=35','/static/talk.js?v=1','/static/manifest.webmanifest','/static/aether-icon.svg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

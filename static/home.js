@@ -11,13 +11,16 @@
   let on=!matchMedia('(prefers-reduced-motion: reduce)').matches;
   try{const saved=localStorage.getItem('aether-anim');if(saved)on=saved==='on';}catch(e){}
   let frame=0,last=0;
-  const drops=Array.from({length:55},()=>({x:Math.random(),y:Math.random(),r:.7+Math.random()*2.2,s:.4+Math.random()}));
+  const drops=Array.from({length:window.AETHER_APP?30:55},()=>({x:Math.random(),y:Math.random(),r:.7+Math.random()*2.2,s:.4+Math.random()}));
+  const app=!!window.AETHER_APP;
+  const resize=()=>{canvas.width=innerWidth;canvas.height=innerHeight;};
+  addEventListener('resize',resize);resize();
   function draw(time){
     frame=requestAnimationFrame(draw);
-    if(time-last<33)return;last=time;
-    const w=canvas.width=innerWidth,h=canvas.height=innerHeight;
+    if(time-last<(app?41:33))return;last=time;
+    const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
     for(const d of drops){
-      if(kind!=='stars'){d.y+=d.s*(kind==='rain'?.018:.0022);if(d.y>1){d.y=0;d.x=Math.random();}}
+      if(kind!=='stars'){d.y+=d.s*(kind==='rain'?.018:.0022)*(app?1.25:1);if(d.y>1){d.y=0;d.x=Math.random();}}
       const x=d.x*w+(kind==='snow'?Math.sin(time/900+d.r*9)*10:0),y=d.y*h;
       ctx.globalAlpha=kind==='stars'?.25+.5*Math.abs(Math.sin(time/1100*d.s+d.x*9)):.65;
       if(kind==='rain'){ctx.fillStyle='#9fd4ff';ctx.fillRect(x,y,1,9+d.r*3);}
