@@ -166,7 +166,7 @@ async function openChat(id){const ctl=beginRequest();activeChatId=id;setOrbState
 const attachmentQueue=[];
 const cameraPicker=document.getElementById('camera-picker'),filePicker=document.getElementById('file-picker');
 const attachmentTray=document.getElementById('attachment-tray');
-const MAX_ATTACHMENT_COUNT=4,MAX_ATTACHMENT_BYTES=5*1024*1024;
+const MAX_ATTACHMENT_COUNT=4,MAX_ATTACHMENT_BYTES=5*1024*1024,MAX_ATTACHMENT_TOTAL_BYTES=12*1024*1024;
 function renderAttachmentTray(){
  attachmentTray.replaceChildren();
  attachmentQueue.forEach((file,index)=>{
@@ -183,6 +183,8 @@ function queueFiles(files){
  for(const file of Array.from(files||[])){
   if(attachmentQueue.length>=MAX_ATTACHMENT_COUNT){document.getElementById('history-status').textContent='You can attach up to 4 files per message.';break;}
   if(file.size>MAX_ATTACHMENT_BYTES){document.getElementById('history-status').textContent=file.name+' is larger than 5 MB.';continue;}
+  const queuedBytes=attachmentQueue.reduce((sum,item)=>sum+item.size,0);
+  if(queuedBytes+file.size>MAX_ATTACHMENT_TOTAL_BYTES){document.getElementById('history-status').textContent='Attachments have a 12 MB combined limit.';continue;}
   if(attachmentQueue.some(item=>item.name===file.name&&item.size===file.size))continue;
   attachmentQueue.push(Object.assign(file,{previewUrl:file.type.startsWith('image/')?URL.createObjectURL(file):''}));
  }
@@ -207,7 +209,7 @@ form.addEventListener('submit',async e=>{
   const res=await streamChat(typ,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({content:prompt,attachments,chat_id:activeChatId,web_search:webSearchMode==='on'?true:webSearchMode==='off'?false:null}),signal:ctl.signal});
   if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}
   if(!res.ok){let detail='HTTP '+res.status;try{const errData=await res.json();if(errData.detail)detail+=': '+errData.detail;}catch{}throw new Error(detail);}
-  const data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,true);renderMessageSearch(typ,{searched:data.searched,sources:data.sources});
+  const data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,files.length===0);renderMessageSearch(typ,{searched:data.searched,sources:data.sources});
   if(data.error_code&&AI_ERROR_HINTS[data.error_code])document.getElementById('history-status').textContent=AI_ERROR_HINTS[data.error_code];
   setOrbState('responding');window.setTimeout(()=>{if(document.body.dataset.aetherState==='responding')setOrbState('idle');},1500);await refreshChatList();
  }catch(err){if(err&&err.name==='AbortError')return;settleTypingBubble(typ,'AETHER could not reply: '+(err?.message||'Unknown error')+'. Please try again.');setOrbState('offline');}
