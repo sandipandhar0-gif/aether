@@ -402,9 +402,10 @@ voiceButton?.addEventListener('click',()=>{
   voiceBaseText=input.value.trimEnd();
   startRecorderVoice();
 });
-const webSearchBtn=document.getElementById('web-search-btn');let webSearchMode='auto',searchEngine='';try{const saved=localStorage.getItem('aether-web-search-mode');if(saved==='on')webSearchMode='on';else if(saved==='off'||saved==='auto')webSearchMode='auto';}catch{}
-function refreshWebSearchBtn(){if(!webSearchBtn)return;webSearchBtn.classList.toggle('is-on',webSearchMode==='on');webSearchBtn.classList.remove('is-off');const label=webSearchMode==='on'?'Web search: always on':'Web search: smart auto';const engineNote=searchEngine==='tavily'?' · powered by Tavily':searchEngine?' · Google grounding (TAVILY_API_KEY not set)':'';webSearchBtn.title=label+' · click to change'+engineNote;webSearchBtn.setAttribute('aria-label',label+engineNote);webSearchBtn.setAttribute('aria-pressed',String(webSearchMode==='on'));}
-webSearchBtn?.addEventListener('click',()=>{webSearchMode=webSearchMode==='on'?'auto':'on';try{localStorage.setItem('aether-web-search-mode',webSearchMode);}catch{}refreshWebSearchBtn();});
+// Search is automatic. The former Always On implementation is preserved on
+// backup/always-on-web-search-2026-12-28 for safe rollback if ever needed.
+const webSearchBtn=null;let webSearchMode='auto',searchEngine='';
+function refreshWebSearchBtn(){/* Search control intentionally removed; Smart Auto remains active. */}
 refreshWebSearchBtn();
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
 document.getElementById('clear').addEventListener('click',startNewChat);
