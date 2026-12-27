@@ -37,6 +37,19 @@ class IntelligentWebRouterTests(unittest.TestCase):
         fallback.assert_called_once_with("Who won today's match?")
 
     @patch("main._provider_chat_completion")
+    def test_router_uses_openrouter_when_groq_fails(self, provider):
+        provider.side_effect = [
+            RuntimeError("Groq temporary outage"),
+            '{"decision":"SEARCH","query":"GTA 6 official release date"}',
+        ]
+        with patch.object(main, "OPENROUTER_API_KEY", "openrouter-test"):
+            should_search, query = main._route_web_search([], "When GTA 6 released?")
+        self.assertTrue(should_search)
+        self.assertEqual(query, "GTA 6 official release date")
+        self.assertEqual(provider.call_count, 2)
+        self.assertEqual(provider.call_args_list[1].args[-1], "OpenRouter")
+
+    @patch("main._provider_chat_completion")
     def test_empty_message_does_not_call_classifier(self, provider):
         self.assertEqual(main._route_web_search([], "   "), (False, ""))
         provider.assert_not_called()
