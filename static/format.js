@@ -71,7 +71,15 @@ async function streamChat(bubbleEl,options){
       if(!line)continue;const event=JSON.parse(line);
       if(event.done)return reply(event.done,200);
       if(event.error)return reply({detail:event.error},event.status);
-      text+=event.delta;if(!pending){pending=true;requestAnimationFrame(draw);}
+      if(event.status){
+        const label=bubbleEl.querySelector('.typing-label');
+        const messages={searching:'AETHER is exploring the web...',composing:'AETHER is shaping your answer...'};
+        const next=messages[event.status];
+        if(label&&next){label.textContent=next;bubbleEl.setAttribute('aria-label',next.replace(/\.\.\.$/,''));}
+        bubbleEl.dataset.phase=event.status;
+        continue;
+      }
+      if(typeof event.delta==='string'){text+=event.delta;if(!pending){pending=true;requestAnimationFrame(draw);}}
     }
     if(done)return reply({detail:'Connection lost. Reopen the chat to see the reply.'},502);
   }
