@@ -5,19 +5,39 @@ import main
 
 
 class UnifiedWebSearchRoutingTests(unittest.TestCase):
-    def test_explicit_request_overrides_off_and_uses_router_query(self):
+    def test_legacy_off_setting_means_smart_auto_and_calls_router(self):
         with patch.object(main, "_route_web_search", return_value=(True, "latest Real Madrid transfer news")) as router:
-            enabled, query = main._web_search_decision([], "Search on web: tell me the latest Real Madrid news", False)
+            enabled, query = main._web_search_decision([], "Any transfer updates?", False)
         self.assertTrue(enabled)
         self.assertEqual(query, "latest Real Madrid transfer news")
         router.assert_called_once()
 
-    def test_manual_on_uses_same_focused_router_query(self):
-        with patch.object(main, "_route_web_search", return_value=(True, "current AI model releases")) as router:
-            enabled, query = main._web_search_decision([], "What are the newest AI model releases?", True)
-        self.assertTrue(enabled)
-        self.assertEqual(query, "current AI model releases")
+    def test_auto_mode_keeps_router_decision(self):
+        with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
+            enabled, query = main._web_search_decision([], "Tell me about photosynthesis", None)
+        self.assertFalse(enabled)
+        self.assertEqual(query, "")
         router.assert_called_once()
+
+    def test_legacy_off_still_thinks_for_stable_casual_question(self):
+        with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
+            enabled, query = main._web_search_decision([], "Hello AETHER", False)
+        self.assertFalse(enabled)
+        self.assertEqual(query, "")
+        router.assert_called_once()
+
+    def test_release_date_is_searched_even_if_router_says_think(self):
+        with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
+            enabled, query = main._web_search_decision([], "When GTA 6 released?", False)
+        self.assertTrue(enabled)
+        self.assertEqual(query, "When GTA 6 released")
+        router.assert_called_once()
+
+    def test_current_availability_is_searched_even_if_router_says_think(self):
+        with patch.object(main, "_route_web_search", return_value=(False, "")):
+            enabled, query = main._web_search_decision([], "Is the new game available yet?", None)
+        self.assertTrue(enabled)
+        self.assertIn("new game", query)
 
     def test_manual_on_still_searches_if_router_says_think(self):
         with patch.object(main, "_route_web_search", return_value=(False, "")):
@@ -31,18 +51,14 @@ class UnifiedWebSearchRoutingTests(unittest.TestCase):
         self.assertTrue(enabled)
         self.assertEqual(query, "current AI news")
 
-    def test_normal_message_respects_disabled_toggle_without_router_call(self):
-        with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
-            enabled, query = main._web_search_decision([], "Hello AETHER", False)
-        self.assertFalse(enabled)
-        self.assertEqual(query, "")
-        router.assert_not_called()
-
-    def test_automatic_mode_keeps_router_decision(self):
-        with patch.object(main, "_route_web_search", return_value=(False, "")):
-            enabled, query = main._web_search_decision([], "Tell me about photosynthesis", None)
-        self.assertFalse(enabled)
-        self.assertEqual(query, "")
+    def test_router_query_is_shared_for_auto_and_always_on(self):
+        expected = "current AI model releases"
+        for setting in (False, None, True):
+            with self.subTest(setting=setting):
+                with patch.object(main, "_route_web_search", return_value=(True, expected)):
+                    enabled, query = main._web_search_decision([], "What are the newest AI model releases?", setting)
+                self.assertTrue(enabled)
+                self.assertEqual(query, expected)
 
 
 if __name__ == "__main__":
