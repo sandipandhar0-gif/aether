@@ -1007,12 +1007,13 @@ def _tavily_search_profile(query):
                # Keep undated but useful evergreen sources; date is exposed to the model
                # so it can distinguish genuinely recent coverage from undated pages.
                "filter_by_published_date": False}
-    if today:
-        options["time_range"] = "day"
-    elif this_week:
-        options["time_range"] = "week"
-    elif fresh or news_intent:
-        options["time_range"] = "month"
+    if not live_data:
+        if today:
+            options["time_range"] = "day"
+        elif this_week:
+            options["time_range"] = "week"
+        elif fresh or news_intent:
+            options["time_range"] = "month"
     if live_data:
         # Live pages (scores, prices, weather and status) often have old publish dates.
         # Refresh the page copy rather than filtering on its original publication date.
