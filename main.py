@@ -365,8 +365,59 @@ _IMAGE_DAILY_GLOBAL_LIMIT = 80  # Leave headroom below the 10,000-neuron free al
 _IMAGE_TIMEOUT_SECONDS = 120
 
 
-def _cloudflare_image_request(prompt: str, width: int, height: int) -> bytes:
-    """Generate a PNG through Cloudflare Workers AI without exposing credentials."""
+def _image_mime_from_bytes(image_bytes: bytes) -> str | None:
+    """Return a safe MIME type only when bytes match a known image signature."""
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if image_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(image_bytes) >= 12 and image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _decode_cloudflare_image(payload: dict) -> tuple[bytes, str]:
+    """Decode and validate Workers AI's Base64 image response."""
+    result = payload.get("result") if isinstance(payload, dict) else None
+    encoded = result.get("image") if isinstance(result, dict) else result if isinstance(result, str) else None
+    if not encoded and isinstance(payload, dict):
+        encoded = payload.get("image")
+    if not isinstance(encoded, str) or not encoded.strip():
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        code = errors[0].get("code") if isinstance(errors, list) and errors and isinstance(errors[0], dict) else "none"
+        logger.error("Cloudflare image response omitted result.image (error_code=%s).", str(code)[:40])
+        raise HTTPException(status_code=502, detail="Cloudflare did not return an image. Please try again.")
+
+    encoded = encoded.strip()
+    declared_mime = None
+    if encoded.startswith("data:") and "," in encoded:
+        header, encoded = encoded.split(",", 1)
+        declared_mime = header[5:].split(";", 1)[0].lower()
+    if len(encoded) > 16 * 1024 * 1024:
+        raise HTTPException(status_code=502, detail="The generated image was too large to process.")
+    compact = "".join(encoded.split())
+    padded = compact + ("=" * (-len(compact) % 4))
+    try:
+        try:
+            image_bytes = base64.b64decode(padded, validate=True)
+        except Exception:
+            image_bytes = base64.urlsafe_b64decode(padded)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Cloudflare returned image data that could not be decoded.")
+    if not image_bytes or len(image_bytes) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=502, detail="The generated image was empty or too large to process.")
+    detected_mime = _image_mime_from_bytes(image_bytes)
+    if not detected_mime:
+        raise HTTPException(status_code=502, detail="Cloudflare returned an unsupported image format.")
+    if declared_mime and declared_mime.startswith("image/") and declared_mime != detected_mime:
+        logger.warning("Cloudflare image MIME header did not match image bytes; using detected type.")
+    return image_bytes, detected_mime
+
+
+def _cloudflare_image_request(prompt: str, width: int, height: int) -> tuple[bytes, str]:
+    """Generate an image through Cloudflare Workers AI and normalize its response."""
     if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
         raise HTTPException(status_code=503, detail="Image generation is not configured yet.")
     boundary = "----AetherImage" + uuid.uuid4().hex
@@ -393,34 +444,53 @@ def _cloudflare_image_request(prompt: str, width: int, height: int) -> bytes:
         headers={
             "Authorization": "Bearer " + CLOUDFLARE_API_TOKEN,
             "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "User-Agent": "AETHER/0.8 image-generation",
+            "Accept": "application/json, image/png, image/jpeg, image/webp",
+            "User-Agent": "DRAEVON/1.0 image-generation",
         },
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=_IMAGE_TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            response_body = response.read(16 * 1024 * 1024 + 1)
+            if len(response_body) > 16 * 1024 * 1024:
+                raise HTTPException(status_code=502, detail="Cloudflare's image response was too large.")
+            content_type = (response.headers.get("Content-Type", "") or "").split(";", 1)[0].lower()
+        # Workers AI normally wraps Base64 in JSON; tolerate direct image bodies too.
+        if content_type.startswith("image/") or _image_mime_from_bytes(response_body):
+            mime = _image_mime_from_bytes(response_body)
+            if not mime or len(response_body) > 12 * 1024 * 1024:
+                raise HTTPException(status_code=502, detail="Cloudflare returned an unsupported image.")
+            return response_body, mime
+        try:
+            payload = json.loads(response_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise HTTPException(status_code=502, detail="Cloudflare returned an unreadable image response.")
+        if isinstance(payload, dict) and payload.get("success") is False:
+            errors = payload.get("errors") or []
+            code = errors[0].get("code") if errors and isinstance(errors[0], dict) else "unknown"
+            logger.error("Cloudflare Workers AI reported an error (code=%s).", str(code)[:40])
+            raise HTTPException(status_code=502, detail="Cloudflare could not generate this image. Please try again.")
+        return _decode_cloudflare_image(payload)
     except urllib.error.HTTPError as exc:
-        logger.error("Cloudflare image request rejected (HTTP %s).", exc.code)
+        error_code = "none"
+        try:
+            error_payload = json.loads(exc.read(4096).decode("utf-8", errors="replace"))
+            errors = error_payload.get("errors") or []
+            if errors and isinstance(errors[0], dict):
+                error_code = str(errors[0].get("code", ""))[:40]
+        except Exception:
+            pass
+        logger.error("Cloudflare image request rejected (HTTP %s, error_code=%s).", exc.code, error_code)
         if exc.code == 429:
             raise HTTPException(status_code=503, detail="Cloudflare is busy right now. Please try again shortly.")
         if exc.code in {401, 403}:
             raise HTTPException(status_code=503, detail="Cloudflare image credentials need attention.")
+        if exc.code in {400, 413, 422}:
+            raise HTTPException(status_code=502, detail="Cloudflare rejected the image request. Try a shorter or simpler prompt.")
         raise HTTPException(status_code=502, detail="Cloudflare could not generate the image. Please try again.")
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except (urllib.error.URLError, TimeoutError) as exc:
         logger.warning("Cloudflare image request failed: %s", str(exc)[:180])
         raise HTTPException(status_code=502, detail="Image generation timed out or could not be reached. Please try again.")
-    encoded = ((payload or {}).get("result") or {}).get("image")
-    if not isinstance(encoded, str) or not encoded:
-        logger.error("Cloudflare image response did not contain result.image.")
-        raise HTTPException(status_code=502, detail="Cloudflare returned an invalid image. Please try again.")
-    try:
-        image_bytes = base64.b64decode(encoded, validate=True)
-    except Exception:
-        raise HTTPException(status_code=502, detail="Cloudflare returned an invalid image. Please try again.")
-    if not image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or len(image_bytes) > 12 * 1024 * 1024:
-        raise HTTPException(status_code=502, detail="Cloudflare returned an unsupported image. Please try again.")
-    return image_bytes
 
 
 def _reserve_image_generation(pid: str, usage_date: str) -> int:
@@ -475,7 +545,7 @@ def generate_image(data: ImageGenerationInput, request: Request, pid=Depends(cur
     usage_date = datetime.utcnow().date().isoformat()
     used_today = _reserve_image_generation(pid, usage_date)
     try:
-        image_bytes = _cloudflare_image_request(prompt, data.width, data.height)
+        image_bytes, image_mime = _cloudflare_image_request(prompt, data.width, data.height)
     except HTTPException:
         _release_image_generation(pid, usage_date)
         raise
@@ -502,7 +572,8 @@ def generate_image(data: ImageGenerationInput, request: Request, pid=Depends(cur
             c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s", (now, chat_id, pid))
     return {
         "message": "Here's your generated image.",
-        "image_data": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "image_data": f"data:{image_mime};base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "image_mime": image_mime,
         "remaining_today": max(0, _IMAGE_DAILY_PER_PROFILE_LIMIT - used_today),
         "model": CLOUDFLARE_IMAGE_MODEL,
     }

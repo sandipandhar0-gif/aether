@@ -220,9 +220,10 @@ form.addEventListener('submit',async e=>{
   if(generateImage){
    const res=await fetch('/api/images/generate',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({prompt:imagePrompt,chat_id:activeChatId,width:1024,height:1024}),signal:ctl.signal});
    if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}
-   data=await res.json();
+   const responseText=await res.text();
+   try{data=JSON.parse(responseText);}catch{throw new Error('The image service returned an unreadable response. Please try again.');}
    if(!res.ok)throw new Error(data.detail||'Image generation failed');
-   if(typeof data.image_data!=='string'||!data.image_data.startsWith('data:image/png;base64,'))throw new Error('The image service returned an invalid image.');
+   if(typeof data.image_data!=='string'||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data.image_data))throw new Error('The image service returned an unsupported image. Please try again.');
    settleTypingBubble(typ,data.message||"Here's your generated image.");
    const content=typ.querySelector('.message-content');
    const image=document.createElement('img');image.className='generated-image';image.alt='Generated image: '+imagePrompt;image.loading='lazy';image.src=data.image_data;content.appendChild(image);
