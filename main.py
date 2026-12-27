@@ -998,8 +998,10 @@ def _requires_fresh_evidence(text):
         r"\bwhen\s+.{1,120}\b(release|released|releases|launch|launched|come out|came out)\b",
         r"\b(release date|launch date|coming out|come out date)\b",
         r"\b(is|are|was|were)\s+.{1,100}\b(out|available|released|launched|still in development)\b",
-        r"\b(latest|newest|current|currently|today|tonight|this week|this month|this year|right now|recent|upcoming|breaking|live)\b",
+        r"\b(latest|newest|current|currently|trending|upcoming|breaking|live)\b",
         r"\b(news|weather|price|prices|stock|exchange rate|score|scores|standings|schedule|fixtures?|transfer|election|availability|version|service status)\b",
+        r"\b(today|tonight|this week|this month|this year|right now|recently)\b.{0,80}\b(news|weather|price|score|scores|result|results|standings|schedule|fixtures?|transfer|availability|service status)\b",
+        r"\b(news|weather|price|score|scores|result|results|standings|schedule|fixtures?|transfer|availability|service status)\b.{0,80}\b(today|tonight|this week|this month|this year|right now|recently)\b",
         r"\b(who won|what happened|what's happening|what is happening|has .{1,100}\b(won|released|launched|announced|changed))\b",
     )
     return any(re.search(pattern, value, re.I) for pattern in patterns)
