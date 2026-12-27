@@ -29,6 +29,12 @@ class TavilyFreshnessTests(unittest.TestCase):
         self.assertNotIn("time_range", options)
         self.assertNotIn("max_age_hours", options)
 
+    def test_release_date_queries_use_advanced_search_without_recent_date_filter(self):
+        options = main._tavily_search_profile("When was GTA 6 released? official release date")
+        self.assertEqual(options["search_depth"], "advanced")
+        self.assertNotIn("time_range", options)
+        self.assertFalse(options["filter_by_published_date"])
+
     def test_context_exposes_published_dates(self):
         context = main._tavily_context([{
             "title": "A recent report",
