@@ -1,0 +1,26 @@
+/* App only: "paper notebook" sidebar. */
+html.is-app .sidebar{width:min(320px,86vw);background:#f4efe6!important;color:#191714;border:0;border-radius:0 28px 28px 0;box-shadow:12px 0 40px #000a;padding:22px 16px 14px;overflow-y:auto}
+html.is-app .sidebar::before,html.is-app .sidebar::after{display:none}
+html.is-app .sidebar .brand-orb,html.is-app .sidebar .brand-tag,html.is-app .sidebar .side-divider{display:none}
+html.is-app .sidebar .brand-name{font:italic 700 34px Georgia,serif;letter-spacing:-.02em;text-transform:lowercase;color:#191714;text-shadow:none;background:none;-webkit-text-fill-color:#191714}
+html.is-app .sidebar .brand-name::after{content:".";color:#ff5a3c;-webkit-text-fill-color:#ff5a3c}
+html.is-app .sidebar .new-chat-btn{justify-content:space-between;flex-direction:row-reverse;background:#191714!important;color:#f4efe6!important;border:0;border-radius:40px;padding:14px 20px;margin:18px 0 8px;box-shadow:4px 4px 0 #ff5a3c}
+html.is-app .sidebar .new-chat-btn span{color:#ff5a3c}
+html.is-app .sidebar .side-label,html.is-app .sidebar .chat-group-label{font:italic 15px Georgia,serif;letter-spacing:0;text-transform:lowercase;color:#6d665b;margin:16px 4px 6px}
+html.is-app .sidebar .side-label::after{display:none}
+html.is-app .sidebar .chat-list-empty{color:#6d665b}
+html.is-app .sidebar .conversation-row{display:flex;align-items:center;background:none;border:0;border-bottom:1px dashed #cfc6b6;border-radius:0;box-shadow:none}
+html.is-app .sidebar .conversation-row.selected{background:#fff;border:1px solid #191714;border-radius:14px}
+html.is-app .sidebar .conversation-item{flex:1;min-width:0;min-height:48px;background:none!important;border:0;color:#191714!important;text-align:left;font-size:15px}
+html.is-app .sidebar .conversation-actions{opacity:1;display:flex}
+html.is-app .sidebar .conversation-action{width:34px;height:40px;background:none;border:0;color:#6d665b!important;opacity:1}
+html.is-app .sidebar .memory-card{background:#ffe3a8!important;border:0;border-radius:4px 18px 18px 18px;color:#191714;transform:rotate(-1deg)}
+html.is-app .sidebar .memory-card small{color:#5e4d28}
+html.is-app .sidebar .memory-icon{background:#191714;color:#ffe3a8;border:0}
+html.is-app .sidebar .dot{background:#1f9d61;box-shadow:none}
+html.is-app .sidebar .sidebar-bottom{margin-top:auto;border-top:2px solid #191714;color:#4c473f}
+html.is-app .sidebar .status-line,html.is-app .sidebar .sidebar-note{color:#4c473f}
+html.is-app .sidebar .sidebar-note{font-size:0}
+html.is-app .sidebar .sidebar-note::after{content:"aether 2.0 preview";font:italic 13px Georgia,serif}
+html.is-app .sidebar #logoutBtn{border-color:#191714!important;background:none!important;color:#191714}
+html.is-app .sidebar .memory-card strong{color:#191714!important;-webkit-text-fill-color:#191714}
