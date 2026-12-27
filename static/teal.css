@@ -14,3 +14,4 @@ html.is-app .teal-grid button{all:unset;box-sizing:border-box;min-height:92px;pa
 .teal-grid small{color:#8f979a;font-size:12px}
 html.is-app .composer,html.is-app .composer button{border-radius:4px!important}
 html.is-app #send{background:#2fd3d0!important;color:#052021!important}
+.teal-hello{margin-bottom:4px;font:13px ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:#2fd3d0}

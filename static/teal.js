@@ -29,18 +29,22 @@
     ['Test yourself','Any topic',()=>ask('Quiz me on ')],
     ['Study plan','Exam dates',()=>ask('Make me a study plan for my exam on ')],
     ['Talk it out','Speak to Aether',()=>document.getElementById('voice-input')?.click()]];
+  // The phone's own clock, so it follows each user's time zone.
+  const hello=()=>{const h=new Date().getHours();return h<5?'Up late?':h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
+  const greet=()=>{const el=chatBox.querySelector('.teal-hello');if(el)el.textContent=hello();};
+  setInterval(greet,60000);document.addEventListener('visibilitychange',greet);
   function build(){
     const welcome=chatBox.querySelector('.welcome');
     if(!welcome||welcome.querySelector('.teal'))return;
     const box=document.createElement('div');box.className='teal';
-    box.innerHTML='<h2>What are we studying?</h2><div class="teal-panel"><span class="teal-tag">● READY</span><canvas aria-hidden="true"></canvas><div class="teal-foot"><span>Ask anything, any subject</span><span>AETHER 2.0</span></div></div><div class="teal-grid"></div>';
+    box.innerHTML='<div class="teal-hello"></div><h2>What are we studying?</h2><div class="teal-panel"><span class="teal-tag">● READY</span><canvas aria-hidden="true"></canvas><div class="teal-foot"><span>Ask anything, any subject</span><span>AETHER 2.0</span></div></div><div class="teal-grid"></div>';
     for(const [title,note,run] of cards){
       const b=document.createElement('button'),small=document.createElement('small');b.type='button';
       small.textContent=note;b.append(title,small);
       b.addEventListener('click',e=>{e.stopPropagation();run();});
       box.querySelector('.teal-grid').append(b);
     }
-    welcome.append(box);canvas=box.querySelector('canvas');
+    welcome.append(box);greet();canvas=box.querySelector('canvas');
     cancelAnimationFrame(frame);frame=requestAnimationFrame(draw);
   }
   new MutationObserver(build).observe(chatBox,{childList:true});
