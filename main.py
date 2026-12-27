@@ -1081,11 +1081,20 @@ def _route_web_search(contents, user_text):
     prompt = "Recent conversation:\n" + conversation + "\n\nLatest user turn:\n" + text[:1800]
     token = _STREAM_SINK.set(None)
     try:
-        raw = _provider_chat_completion(
-            "https://api.groq.com/openai/v1", GROQ_API_KEY, GROQ_MODEL,
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            0.0, 120, "Groq"
-        )
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        try:
+            raw = _provider_chat_completion(
+                "https://api.groq.com/openai/v1", GROQ_API_KEY, GROQ_MODEL,
+                messages, 0.0, 120, "Groq"
+            )
+        except Exception as groq_exc:
+            if not OPENROUTER_API_KEY:
+                raise
+            logger.warning("Groq search router unavailable; trying OpenRouter: %s", str(groq_exc)[:160])
+            raw = _provider_chat_completion(
+                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, OPENROUTER_MODEL,
+                messages, 0.0, 120, "OpenRouter"
+            )
         match = re.search(r"\{.*?\}", raw, re.S)
         decision = json.loads(match.group(0)) if match else {}
         if str(decision.get("decision", "")).strip().upper() == "SEARCH":
