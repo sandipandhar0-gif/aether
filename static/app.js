@@ -36,6 +36,15 @@ function extractLegacySources(text){const marker='\n\nSources:\n';const idx=text
 function renderMessageSearch(el,{searched,sources}={}){if(!el)return;el.querySelectorAll('.message-sources').forEach(node=>node.remove());const list=(Array.isArray(sources)?sources:[]).filter(s=>s&&typeof s.url==='string'&&/^https?:\/\//.test(s.url)).slice(0,6);if(!searched&&!list.length)return;const box=document.createElement('div');box.className='message-sources';if(searched){const badge=document.createElement('span');badge.className='search-badge';badge.textContent='🌐 Web search';box.appendChild(badge);}for(const s of list){const a=document.createElement('a');a.className='source-chip';a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=String(s.title||s.url).slice(0,90);a.title=s.url;box.appendChild(a);}const actions=el.querySelector('.message-actions');if(actions)actions.before(box);else el.appendChild(box);}
 async function copyReply(button,el){const node=el.querySelector('.message-content');const value=node?.dataset.raw||node?.textContent||'';if(!value)return;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(value);}else{const temp=document.createElement('textarea');temp.value=value;temp.style.position='fixed';temp.style.opacity='0';document.body.appendChild(temp);temp.select();const ok=document.execCommand('copy');temp.remove();if(!ok)throw new Error('Clipboard unavailable');}const old=button.textContent;button.textContent='Copied';button.classList.add('copied');window.setTimeout(()=>{button.textContent=old;button.classList.remove('copied');},1400);}catch{button.textContent='Copy unavailable';window.setTimeout(()=>{button.textContent='Copy';},1600);}}
 async function regenerateReply(button,el){if(button.disabled||!activeChatId)return;const content=el.querySelector('.message-content');if(!content)return;button.disabled=true;button.textContent='Regenerating…';setOrbState('thinking');try{const res=await fetch('/api/chat/regenerate',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({chat_id:activeChatId,web_search:webSearchMode==='on'?true:webSearchMode==='off'?false:null})});if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}const data=await res.json();const errCode=res.headers.get('x-aether-error-code');if(!res.ok)throw new Error((data.detail||'Regeneration failed')+(errCode&&AI_ERROR_HINTS[errCode]?' — '+AI_ERROR_HINTS[errCode]:''));renderRich(content,data.reply);renderMessageSearch(el,{searched:data.searched,sources:data.sources});setOrbState('responding');window.setTimeout(()=>{if(document.body.dataset.aetherState==='responding')setOrbState('idle');},1500);button.textContent='Regenerate';button.disabled=false;}catch(err){button.textContent='Try again';button.disabled=false;setOrbState('offline');document.getElementById('history-status').textContent=err.message||'Could not regenerate reply';}}
+function isImageGenerationPrompt(value){
+ const prompt=String(value||'').trim();
+ if(/^\/image\b/i.test(prompt))return true;
+ const action=/\b(generate|create|make|draw|paint|design|illustrate)\b/i.test(prompt);
+ const imageNoun=/\b(image|picture|illustration|artwork|wallpaper|logo|poster|thumbnail|portrait|landscape artwork)\b/i.test(prompt);
+ if(action&&imageNoun)return true;
+ return /^(?:please\s+)?(?:generate|draw|paint|illustrate)\b/i.test(prompt)&&
+   !/\b(report|summary|code|plan|text|list|essay|table|document|email)\b/i.test(prompt);
+}
 function hideWelcome(){const w=chat.querySelector('.welcome');if(w)w.remove()}
 const welcomeMarkup=document.querySelector('.welcome').outerHTML;
 function showWelcome(){chat.innerHTML=welcomeMarkup;setOrbState('idle');}
@@ -198,19 +207,37 @@ filePicker.addEventListener('change',()=>{queueFiles(filePicker.files);filePicke
 form.addEventListener('submit',async e=>{
  e.preventDefault();const text=input.value.trim();if(!text&&!attachmentQueue.length)return;
  const files=[...attachmentQueue],labels=files.map(file=>file.name);
+ const generateImage=!files.length&&isImageGenerationPrompt(text);
+ const imagePrompt=text.replace(/^\/image\s*/i,'').trim();
  setOrbMood(classifyOrbMood(text||'Review these attachments'));
+ if(generateImage&&!imagePrompt){document.getElementById('history-status').textContent='Describe the image you want to create.';return;}
  if(!activeChatId)await startNewChat();if(!activeChatId)return;
  hideWelcome();disablePreviousRegenerate();bubble('user',[text,labels.length?'📎 '+labels.join(' · '):''].filter(Boolean).join('\n'),new Date());
  input.value='';input.style.height='auto';send.disabled=true;document.getElementById('camera-btn').disabled=true;document.getElementById('file-btn').disabled=true;
  setOrbState('thinking');const typ=typingBubble();const ctl=beginRequest();
  try{
-  const attachments=await Promise.all(files.map(async file=>({name:file.name,mime_type:file.type||'application/octet-stream',data:await fileAsDataUrl(file)})));
-  const prompt=text||(files.length?'Please review the attached file'+(files.length>1?'s':'')+' and help me understand them.':'');
-  const res=await streamChat(typ,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({content:prompt,attachments,chat_id:activeChatId,web_search:webSearchMode==='on'?true:webSearchMode==='off'?false:null}),signal:ctl.signal});
-  if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}
-  if(!res.ok){let detail='HTTP '+res.status;try{const errData=await res.json();if(errData.detail)detail+=': '+errData.detail;}catch{}throw new Error(detail);}
-  const data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,files.length===0);renderMessageSearch(typ,{searched:data.searched,sources:data.sources});
-  if(data.error_code&&AI_ERROR_HINTS[data.error_code])document.getElementById('history-status').textContent=AI_ERROR_HINTS[data.error_code];
+  let data;
+  if(generateImage){
+   const res=await fetch('/api/images/generate',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({prompt:imagePrompt,chat_id:activeChatId,width:1024,height:1024}),signal:ctl.signal});
+   if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}
+   data=await res.json();
+   if(!res.ok)throw new Error(data.detail||'Image generation failed');
+   if(typeof data.image_data!=='string'||!data.image_data.startsWith('data:image/png;base64,'))throw new Error('The image service returned an invalid image.');
+   settleTypingBubble(typ,data.message||"Here's your generated image.");
+   const content=typ.querySelector('.message-content');
+   const image=document.createElement('img');image.className='generated-image';image.alt='Generated image: '+imagePrompt;image.loading='lazy';image.src=data.image_data;content.appendChild(image);
+   const caption=document.createElement('p');caption.className='generated-image-caption';caption.textContent='Created with Cloudflare Workers AI';content.appendChild(caption);
+   addMessageActions(typ,false);
+   document.getElementById('history-status').textContent='Image generated · '+data.remaining_today+' generations left today';
+  }else{
+   const attachments=await Promise.all(files.map(async file=>({name:file.name,mime_type:file.type||'application/octet-stream',data:await fileAsDataUrl(file)})));
+   const prompt=text||(files.length?'Please review the attached file'+(files.length>1?'s':'')+' and help me understand them.':'');
+   const res=await streamChat(typ,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({content:prompt,attachments,chat_id:activeChatId,web_search:webSearchMode==='on'?true:webSearchMode==='off'?false:null}),signal:ctl.signal});
+   if(res.status===401){document.getElementById('auth-overlay').classList.remove('hidden');throw new Error('Session expired');}
+   if(!res.ok){let detail='HTTP '+res.status;try{const errData=await res.json();if(errData.detail)detail+=': '+errData.detail;}catch{}throw new Error(detail);}
+   data=await res.json();settleTypingBubble(typ,data.reply);addMessageActions(typ,files.length===0);renderMessageSearch(typ,{searched:data.searched,sources:data.sources});
+   if(data.error_code&&AI_ERROR_HINTS[data.error_code])document.getElementById('history-status').textContent=AI_ERROR_HINTS[data.error_code];
+  }
   setOrbState('responding');window.setTimeout(()=>{if(document.body.dataset.aetherState==='responding')setOrbState('idle');},1500);await refreshChatList();
  }catch(err){if(err&&err.name==='AbortError')return;settleTypingBubble(typ,'AETHER could not reply: '+(err?.message||'Unknown error')+'. Please try again.');setOrbState('offline');}
  finally{
