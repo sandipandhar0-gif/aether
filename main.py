@@ -1022,9 +1022,9 @@ def _web_search_decision(contents, user_text, setting=None):
                 r"find (online|on the web))\b",
                 "", str(user_text or ""), flags=re.I
             ).strip(" \t:,-.!?")
-            query = re.sub(r"^(please|can you|could you|would you)\\s+", "", query, flags=re.I)
-            query = re.sub(r"^for\\s+", "", query, flags=re.I)
-            query = re.sub(r"\\s+", " ", query).strip()
+            query = re.sub(r"^(please|can you|could you|would you)\s+", "", query, flags=re.I)
+            query = re.sub(r"^for\s+", "", query, flags=re.I)
+            query = re.sub(r"\s+", " ", query).strip()
     return enabled, (str(query or user_text or "")[:800] if enabled else "")
 
 def _route_web_search(contents, user_text):
