@@ -251,7 +251,7 @@ async function startRecorderVoice(){
     return;
   }
   if(!navigator.mediaDevices?.getUserMedia){
-    setVoiceStatus('This app context does not expose microphone access · open AETHER directly in Chrome and refresh');
+    setVoiceStatus(nativeApp?'Microphone unavailable · update Android System WebView':'This browser does not expose microphone access · open AETHER in Chrome and refresh');
     return;
   }
   if(!window.MediaRecorder){
@@ -364,7 +364,7 @@ if(!nativeApp&&SpeechRecognitionAPI){
   };
 }
 voiceButton?.addEventListener('click',()=>{
-  if(nativeApp||voiceBusy)return;
+  if(voiceBusy){setVoiceStatus('Still writing your last recording…');return;}
   if(voiceRecorder?.state==='recording'){voiceRecorder.stop();return;}
   if(voiceRecognition){
     try{setVoiceStatus('Starting microphone…');voiceRecognition.start();}
