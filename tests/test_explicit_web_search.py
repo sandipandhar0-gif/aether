@@ -29,7 +29,7 @@ class UnifiedWebSearchRoutingTests(unittest.TestCase):
         with patch.object(main, "_route_web_search", return_value=(False, "")):
             enabled, query = main._web_search_decision([], "Please search the internet for current AI news", False)
         self.assertTrue(enabled)
-        self.assertEqual(query, "Please  for current AI news")
+        self.assertEqual(query, "current AI news")
 
     def test_normal_message_respects_disabled_toggle_without_router_call(self):
         with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
