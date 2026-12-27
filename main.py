@@ -987,7 +987,7 @@ def _aether_personality_prompt(settings=None):
 
 def _should_search_web(text):
     # Conservative fallback used only if the AI router is temporarily unavailable.
-    explicit=r"\b(search (the )?(web|internet|online)|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
+    explicit=r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
     topics=r"\b(news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|current events|latest news)\b"
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
@@ -1323,7 +1323,12 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     if image_parts and contents:
         contents[-1]["parts"].extend(image_parts)
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    if m.web_search is None:
+    explicit_search = bool(re.search(
+        r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|look up|browse|check online|find online)\b",
+        user, re.I
+    ))
+    if m.web_search is None or (m.web_search is False and explicit_search):
+        # An explicit request in the message takes precedence over a saved "off" toggle.
         web_search, search_query = _route_web_search(contents, user)
     else:
         web_search = bool(m.web_search)
