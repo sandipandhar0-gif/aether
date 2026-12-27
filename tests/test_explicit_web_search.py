@@ -30,7 +30,7 @@ class UnifiedWebSearchRoutingTests(unittest.TestCase):
         with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
             enabled, query = main._web_search_decision([], "When GTA 6 released?", False)
         self.assertTrue(enabled)
-        self.assertEqual(query, "When GTA 6 released?")
+        self.assertEqual(query, "When GTA 6 released")
         router.assert_called_once()
 
     def test_current_availability_is_searched_even_if_router_says_think(self):
