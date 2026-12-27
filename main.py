@@ -23,6 +23,9 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip()
@@ -95,6 +98,9 @@ def init_db():
             id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires REAL NOT NULL, created TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS image_generation_usage (
+            profile_id TEXT NOT NULL, usage_date TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (profile_id, usage_date))""")
         c.execute("""CREATE TABLE IF NOT EXISTS personality_settings (
             profile_id TEXT PRIMARY KEY, tone TEXT NOT NULL, warmth TEXT NOT NULL,
             humor TEXT NOT NULL, response_length TEXT NOT NULL, updated TEXT NOT NULL)""")
@@ -155,6 +161,13 @@ class Msg(BaseModel):
     chat_id: str | None = Field(default=None, max_length=80)
     # None = auto-detect search intent, True/False = force the toggle state.
     web_search: bool | None = None
+
+class ImageGenerationInput(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1200)
+    chat_id: str = Field(min_length=1, max_length=80)
+    width: int = Field(default=1024, ge=256, le=1024)
+    height: int = Field(default=1024, ge=256, le=1024)
+
 
 class RegenerateMsg(BaseModel):
     chat_id: str = Field(max_length=80)
@@ -344,7 +357,156 @@ def readyz():
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": "groq" if GROQ_API_KEY else "unconfigured"}
+    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": "groq" if GROQ_API_KEY else "unconfigured", "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
+
+
+_IMAGE_DAILY_PER_PROFILE_LIMIT = 5
+_IMAGE_DAILY_GLOBAL_LIMIT = 80  # Leave headroom below the 10,000-neuron free allowance.
+_IMAGE_TIMEOUT_SECONDS = 120
+
+
+def _cloudflare_image_request(prompt: str, width: int, height: int) -> bytes:
+    """Generate a PNG through Cloudflare Workers AI without exposing credentials."""
+    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
+        raise HTTPException(status_code=503, detail="Image generation is not configured yet.")
+    boundary = "----AetherImage" + uuid.uuid4().hex
+    fields = {"prompt": prompt, "width": str(width), "height": str(height)}
+    chunks = []
+    for key, value in fields.items():
+        chunks.extend([
+            f"--{boundary}\r\n".encode("ascii"),
+            f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode("ascii"),
+            value.encode("utf-8"),
+            b"\r\n",
+        ])
+    chunks.append(f"--{boundary}--\r\n".encode("ascii"))
+    body = b"".join(chunks)
+    url = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        + urllib.parse.quote(CLOUDFLARE_ACCOUNT_ID, safe="")
+        + "/ai/run/"
+        + urllib.parse.quote(CLOUDFLARE_IMAGE_MODEL, safe="@/-")
+    )
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": "Bearer " + CLOUDFLARE_API_TOKEN,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "AETHER/0.8 image-generation",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=_IMAGE_TIMEOUT_SECONDS) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        logger.error("Cloudflare image request rejected (HTTP %s).", exc.code)
+        if exc.code == 429:
+            raise HTTPException(status_code=503, detail="Cloudflare is busy right now. Please try again shortly.")
+        if exc.code in {401, 403}:
+            raise HTTPException(status_code=503, detail="Cloudflare image credentials need attention.")
+        raise HTTPException(status_code=502, detail="Cloudflare could not generate the image. Please try again.")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        logger.warning("Cloudflare image request failed: %s", str(exc)[:180])
+        raise HTTPException(status_code=502, detail="Image generation timed out or could not be reached. Please try again.")
+    encoded = ((payload or {}).get("result") or {}).get("image")
+    if not isinstance(encoded, str) or not encoded:
+        logger.error("Cloudflare image response did not contain result.image.")
+        raise HTTPException(status_code=502, detail="Cloudflare returned an invalid image. Please try again.")
+    try:
+        image_bytes = base64.b64decode(encoded, validate=True)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Cloudflare returned an invalid image. Please try again.")
+    if not image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or len(image_bytes) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=502, detail="Cloudflare returned an unsupported image. Please try again.")
+    return image_bytes
+
+
+def _reserve_image_generation(pid: str, usage_date: str) -> int:
+    """Atomically reserve one generation against per-profile and global daily caps."""
+    with conn() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("aether_image_daily_limit",))
+        total = c.execute(
+            "SELECT COALESCE(SUM(count), 0) AS total FROM image_generation_usage WHERE usage_date=%s",
+            (usage_date,),
+        ).fetchone()["total"]
+        if total >= _IMAGE_DAILY_GLOBAL_LIMIT:
+            raise HTTPException(status_code=429, detail="DRAEVON's shared daily image allowance is used up. It resets at midnight UTC.")
+        row = c.execute(
+            """INSERT INTO image_generation_usage (profile_id, usage_date, count)
+               VALUES (%s, %s, 1)
+               ON CONFLICT (profile_id, usage_date)
+               DO UPDATE SET count=image_generation_usage.count+1
+               WHERE image_generation_usage.count < %s
+               RETURNING count""",
+            (pid, usage_date, _IMAGE_DAILY_PER_PROFILE_LIMIT),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=429, detail="You've reached your 5-image daily limit. It resets at midnight UTC.")
+        return int(row["count"])
+
+
+def _release_image_generation(pid: str, usage_date: str):
+    try:
+        with conn() as c:
+            c.execute(
+                "UPDATE image_generation_usage SET count=GREATEST(count-1, 0) WHERE profile_id=%s AND usage_date=%s",
+                (pid, usage_date),
+            )
+    except Exception as exc:
+        logger.error("Could not release failed image-generation reservation: %s", str(exc)[:160])
+
+
+@app.post("/api/images/generate")
+def generate_image(data: ImageGenerationInput, request: Request, pid=Depends(current_profile)):
+    _ai_rate_limit("image", pid, request, 3)
+    prompt = " ".join(data.prompt.split())
+    if len(prompt) < 3:
+        raise HTTPException(status_code=400, detail="Please describe the image you want.")
+    chat_id = data.chat_id.strip()
+    with conn() as c:
+        owned = c.execute(
+            "SELECT id, title FROM chats WHERE id=%s AND profile_id=%s",
+            (chat_id, pid),
+        ).fetchone()
+    if not owned:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    usage_date = datetime.utcnow().date().isoformat()
+    used_today = _reserve_image_generation(pid, usage_date)
+    try:
+        image_bytes = _cloudflare_image_request(prompt, data.width, data.height)
+    except HTTPException:
+        _release_image_generation(pid, usage_date)
+        raise
+    except Exception as exc:
+        _release_image_generation(pid, usage_date)
+        logger.error("Unexpected image-generation failure: %s", str(exc)[:200])
+        raise HTTPException(status_code=502, detail="Image generation failed. Please try again.")
+    now = datetime.now().isoformat(timespec="seconds")
+    with conn() as c:
+        c.execute(
+            "INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",
+            ("user", prompt, now, pid, chat_id),
+        )
+        c.execute(
+            "INSERT INTO messages (role,content,created,profile_id,chat_id) VALUES (%s,%s,%s,%s,%s)",
+            ("assistant", "Image generated successfully. The image itself is not stored in chat history; generate it again to view it after reopening this conversation.", now, pid, chat_id),
+        )
+        if owned["title"] == "New chat":
+            c.execute(
+                "UPDATE chats SET title=%s, updated=%s WHERE id=%s AND profile_id=%s",
+                (prompt[:48].strip() or "Generated image", now, chat_id, pid),
+            )
+        else:
+            c.execute("UPDATE chats SET updated=%s WHERE id=%s AND profile_id=%s", (now, chat_id, pid))
+    return {
+        "message": "Here's your generated image.",
+        "image_data": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "remaining_today": max(0, _IMAGE_DAILY_PER_PROFILE_LIMIT - used_today),
+        "model": CLOUDFLARE_IMAGE_MODEL,
+    }
+
 
 
 @app.post("/api/voice/transcribe")
