@@ -987,19 +987,19 @@ def _should_search_web(text):
 def _tavily_search_profile(query):
     """Choose freshness controls from intent without date-filtering evergreen research."""
     text = str(query or "").lower()
-    today = bool(re.search(r"\\b(today|right now|breaking|live now|as of now)\\b", text))
-    this_week = bool(re.search(r"\\b(this week|past 7 days|last 7 days|weekly)\\b", text))
+    today = bool(re.search(r"\b(today|right now|breaking|live now|as of now)\b", text))
+    this_week = bool(re.search(r"\b(this week|past 7 days|last 7 days|weekly)\b", text))
     fresh = bool(re.search(
-        r"\\b(latest|recent|newest|current|up.?to.?date|updates?|what happened|what's happening|"
-        r"this month|this year|2026|2025)\\b", text
+        r"\b(latest|recent|newest|current|up.?to.?date|updates?|what happened|what's happening|"
+        r"this month|this year)\b", text
     ))
     news_intent = bool(re.search(
-        r"\\b(news|headlines|breaking|press release|transfer news|election updates|"
-        r"match report|tech news|business news)\\b", text
+        r"\b(news|headlines|breaking|press release|transfer news|election updates|"
+        r"match report|tech news|business news)\b", text
     ))
     live_data = bool(re.search(
-        r"\\b(weather|temperature|forecast|price|prices|exchange rate|stock price|"
-        r"live score|score now|standings|availability|open now|service status)\\b", text
+        r"\b(weather|temperature|forecast|price|prices|exchange rate|stock price|"
+        r"live score|score now|standings|availability|open now|service status)\b", text
     ))
     options = {"topic": "news" if news_intent else "general",
                "search_depth": "advanced" if (fresh or news_intent or live_data) else "basic",
