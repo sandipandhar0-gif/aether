@@ -1,4 +1,5 @@
 """Tavily search integration tests with Groq-generated answers."""
+import io
 import json
 import unittest
 import urllib.error
@@ -47,7 +48,13 @@ class TavilyTests(unittest.TestCase):
   with patch.object(main,"tavily_search",side_effect=urllib.error.URLError("offline")), patch.object(main,"_provider_chat_completion",return_value="General answer"):
    answer,sources=main.aether_generate(CONTENTS,web_search=True,with_sources=True)
   self.assertEqual(sources,[])
-  self.assertIn("Live web search was unavailable",answer)
+  self.assertIn("I couldn't verify this with live web results",answer)
+ def test_transient_tavily_http_error_retries_once(self):
+  error=urllib.error.HTTPError("https://api.tavily.com/search",503,"temporarily unavailable",{},io.BytesIO(b""))
+  with patch.object(main.urllib.request,"urlopen",side_effect=[error,FakeResp(RESULTS)]) as request, patch.object(main.time,"sleep"):
+   hits=main.tavily_search("weather")
+  self.assertEqual(len(hits),1)
+  self.assertEqual(request.call_count,2)
  def test_plain_chat_does_not_search(self):
   main.GROQ_API_KEY="groq-test"
   with patch.object(main,"tavily_search",side_effect=AssertionError("unexpected search")), patch.object(main,"_provider_chat_completion",return_value="hello"):
