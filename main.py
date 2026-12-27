@@ -984,22 +984,56 @@ def _should_search_web(text):
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
 
+def _tavily_search_profile(query):
+    """Choose freshness controls from intent without date-filtering evergreen research."""
+    text = str(query or "").lower()
+    today = bool(re.search(r"\\b(today|right now|breaking|live now|as of now)\\b", text))
+    this_week = bool(re.search(r"\\b(this week|past 7 days|last 7 days|weekly)\\b", text))
+    fresh = bool(re.search(
+        r"\\b(latest|recent|newest|current|up.?to.?date|updates?|what happened|what's happening|"
+        r"this month|this year|2026|2025)\\b", text
+    ))
+    news_intent = bool(re.search(
+        r"\\b(news|headlines|breaking|press release|transfer news|election updates|"
+        r"match report|tech news|business news)\\b", text
+    ))
+    live_data = bool(re.search(
+        r"\\b(weather|temperature|forecast|price|prices|exchange rate|stock price|"
+        r"live score|score now|standings|availability|open now|service status)\\b", text
+    ))
+    options = {"topic": "news" if news_intent else "general",
+               "search_depth": "advanced" if (fresh or news_intent or live_data) else "basic",
+               "include_published_date": True,
+               # Keep undated but useful evergreen sources; date is exposed to the model
+               # so it can distinguish genuinely recent coverage from undated pages.
+               "filter_by_published_date": False}
+    if today:
+        options["time_range"] = "day"
+    elif this_week:
+        options["time_range"] = "week"
+    elif fresh or news_intent:
+        options["time_range"] = "month"
+    if live_data:
+        # Live pages (scores, prices, weather and status) often have old publish dates.
+        # Refresh the page copy rather than filtering on its original publication date.
+        options["max_age_hours"] = 0
+    return options
+
+
 def tavily_search(query, max_results=6):
-    """External web search via Tavily — keeps search on its own free quota
-    (1,000/month) as a separate service. Raises when Tavily is unavailable."""
+    """Freshness-aware Tavily search with query-sensitive depth and date controls."""
     if not TAVILY_API_KEY: raise RuntimeError("TAVILY_API_KEY is not set")
     query=str(query).strip()
     if not query: raise RuntimeError("Empty search query")
+    options = _tavily_search_profile(query)
     payload={"query":query[:800],"max_results":max_results,"api_key":TAVILY_API_KEY,
-             "include_answer":False,"include_raw_content":False}
+             "include_answer":False,"include_raw_content":False, **options}
     request=urllib.request.Request("https://api.tavily.com/search",
                                    data=json.dumps(payload).encode(),
                                    headers={"Content-Type":"application/json",
-                                            # Tavily accepts the key in the body and/or as a
-                                            # Bearer header; send both so either auth style works.
                                             "Authorization":"Bearer "+TAVILY_API_KEY},
                                    method="POST")
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=25) as response:
         result=json.loads(response.read().decode())
     hits=[]; seen=set()
     for item in (result.get("results") or [])[:max_results]:
@@ -1007,7 +1041,10 @@ def tavily_search(query, max_results=6):
         url=item.get("url"); title=item.get("title") or ""
         if isinstance(url,str) and url.startswith(("http://","https://")) and url not in seen:
             seen.add(url)
-            hits.append({"title":(title or url)[:200],"url":url,"content":str(item.get("content") or "")[:600]})
+            published = item.get("published_date") or item.get("publishedDate")
+            hits.append({"title":(title or url)[:200],"url":url,
+                         "content":str(item.get("content") or "")[:900],
+                         "published_date":str(published)[:40] if published else None})
     if not hits: raise RuntimeError("Tavily returned no usable results")
     return hits
 
@@ -1020,9 +1057,17 @@ def _last_user_text(contents):
     return ""
 
 def _tavily_context(hits):
-    lines=["Live web search results (fetched just now). Use them as evidence for your answer; cite them and do not invent sources beyond these:"]
+    retrieved_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    lines=[
+        f"Live web search results retrieved at {retrieved_at}.",
+        "Use these results as evidence and cite the supplied URLs. Never invent sources.",
+        "For questions about current events or latest information, prioritize sources with the newest published dates.",
+        "Do not describe an item as recent unless its published date supports that. If dates are missing or sources are old, say so clearly.",
+        "For historical or timeless questions, use the most relevant source regardless of age."
+    ]
     for i,h in enumerate(hits,1):
-        lines.append(f"{i}. {h['title']} — {h['url']}")
+        date = h.get("published_date") or "publication date unavailable"
+        lines.append(f"{i}. {h['title']} — {h['url']} (published/updated: {date})")
         if h.get("content"): lines.append(f"   {h['content']}")
     return "\n".join(lines)
 
