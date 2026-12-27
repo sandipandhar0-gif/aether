@@ -1004,23 +1004,28 @@ def _explicit_web_search_request(text):
 
 
 def _web_search_decision(contents, user_text, setting=None):
-    """Resolve automatic, forced, and explicit search intent consistently."""
+    """Use one query-understanding path for automatic and forced web research."""
     explicit = _explicit_web_search_request(user_text)
-    if setting is None or (setting is False and explicit):
-        enabled, query = _route_web_search(contents, user_text)
-    else:
-        enabled, query = bool(setting), user_text if setting else ""
-    # A direct instruction must not be vetoed by the probabilistic AI router.
-    if explicit and not enabled:
-        query = re.sub(
-            r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|"
-            r"search for|look up|lookup|browse|google|check online|on the internet|"
-            r"find (online|on the web))\b",
-            "", str(user_text or ""), flags=re.I
-        ).strip(" \t:,-.!?")
-        enabled = True
-    return enabled, (str(query or user_text or "")[:800] if enabled else "")
+    requested = setting is True or setting is None or explicit
+    if not requested:
+        return False, ""
 
+    # Always ask the same router to resolve context and produce a focused query.
+    # A forced/manual search remains forced even if the router says THINK.
+    enabled, query = _route_web_search(contents, user_text)
+    if setting is True or explicit:
+        enabled = True
+        if not query:
+            query = re.sub(
+                r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|"
+                r"search for|look up|lookup|browse|google|check online|on the internet|"
+                r"find (online|on the web))\b",
+                "", str(user_text or ""), flags=re.I
+            ).strip(" \t:,-.!?")
+            query = re.sub(r"^(please|can you|could you|would you)\s+", "", query, flags=re.I)
+            query = re.sub(r"^for\s+", "", query, flags=re.I)
+            query = re.sub(r"\s+", " ", query).strip()
+    return enabled, (str(query or user_text or "")[:800] if enabled else "")
 
 def _route_web_search(contents, user_text):
     """Ask Groq whether this turn needs external evidence and, if so, what to search."""
