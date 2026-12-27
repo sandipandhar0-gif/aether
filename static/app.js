@@ -223,7 +223,7 @@ form.addEventListener('submit',async e=>{
    const responseText=await res.text();
    try{data=JSON.parse(responseText);}catch{throw new Error('The image service returned an unreadable response. Please try again.');}
    if(!res.ok)throw new Error(data.detail||'Image generation failed');
-   if(typeof data.image_data!=='string'||!/^data:image\\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data.image_data))throw new Error('The image service returned an unsupported image. Please try again.');
+   if(typeof data.image_data!=='string'||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data.image_data))throw new Error('The image service returned an unsupported image. Please try again.');
    settleTypingBubble(typ,data.message||"Here's your generated image.");
    const content=typ.querySelector('.message-content');
    const image=document.createElement('img');image.className='generated-image';image.alt='Generated image: '+imagePrompt;image.loading='lazy';image.src=data.image_data;content.appendChild(image);
