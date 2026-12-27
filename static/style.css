@@ -853,3 +853,9 @@ select option{background:#04121c;color:#e9fdff}
 .attachment-tray{display:flex;flex-wrap:wrap;gap:8px;width:min(900px,100%);margin:0 auto 8px;padding:0 24px}.attachment-tray[hidden]{display:none}
 .attachment-chip{display:flex;align-items:center;gap:7px;max-width:min(240px,100%);padding:6px 8px;border:1px solid rgba(214,157,83,.2);border-radius:11px;background:rgba(25,21,17,.9);color:#d8c7b0;font-size:11px}.attachment-chip img{width:30px;height:30px;object-fit:cover;border-radius:7px}.attachment-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-chip button{border:0;background:transparent;color:#b99b75;font-size:17px;line-height:1;cursor:pointer;padding:2px 4px}
 @media(max-width:720px){.composer-tool{width:34px;height:34px;flex-basis:34px}.attachment-tray{padding:0 10px}.composer-bottom{gap:5px}}
+
+ 
+/* Refined AETHER activity status */
+.message.typing .typing-label{font-weight:600;letter-spacing:.2px;background:linear-gradient(100deg,#e9d8b9 0%,#f7edda 48%,#c6b4ef 100%);background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:0 0 18px rgba(205,177,236,.12)}
+.message.typing[data-phase="searching"] .typing-dot{background:#9b8cf0;box-shadow:0 0 9px rgba(155,140,240,.55)}
+.message.typing[data-phase="composing"] .typing-dot{background:#e4a454;box-shadow:0 0 9px rgba(228,164,84,.5)}
