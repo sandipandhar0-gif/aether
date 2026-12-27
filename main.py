@@ -987,10 +987,39 @@ def _aether_personality_prompt(settings=None):
 
 def _should_search_web(text):
     # Conservative fallback used only if the AI router is temporarily unavailable.
-    explicit=r"\b(search (the )?(web|internet|online)|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
+    explicit=r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
     topics=r"\b(news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|current events|latest news)\b"
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
+
+
+def _explicit_web_search_request(text):
+    """Recognize direct user commands to search the web, independent of toggle state."""
+    return bool(re.search(
+        r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|"
+        r"search for|look up|lookup|browse|google|check online|on the internet|"
+        r"find (online|on the web))\b",
+        str(text or ""), re.I
+    ))
+
+
+def _web_search_decision(contents, user_text, setting=None):
+    """Resolve automatic, forced, and explicit search intent consistently."""
+    explicit = _explicit_web_search_request(user_text)
+    if setting is None or (setting is False and explicit):
+        enabled, query = _route_web_search(contents, user_text)
+    else:
+        enabled, query = bool(setting), user_text if setting else ""
+    # A direct instruction must not be vetoed by the probabilistic AI router.
+    if explicit and not enabled:
+        query = re.sub(
+            r"\b(search (the )?(web|internet|online)|search on (the )?web|web search|"
+            r"search for|look up|lookup|browse|google|check online|on the internet|"
+            r"find (online|on the web))\b",
+            "", str(user_text or ""), flags=re.I
+        ).strip(" \t:,-.!?")
+        enabled = True
+    return enabled, (str(query or user_text or "")[:800] if enabled else "")
 
 
 def _route_web_search(contents, user_text):
@@ -1323,11 +1352,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     if image_parts and contents:
         contents[-1]["parts"].extend(image_parts)
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    if m.web_search is None:
-        web_search, search_query = _route_web_search(contents, user)
-    else:
-        web_search = bool(m.web_search)
-        search_query = user if web_search else ""
+    web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False; error_code=None
     try:
@@ -1403,11 +1428,7 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    if m.web_search is None:
-        web_search, search_query = _route_web_search(contents, user)
-    else:
-        web_search = bool(m.web_search)
-        search_query = user if web_search else ""
+    web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search:
         system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False
