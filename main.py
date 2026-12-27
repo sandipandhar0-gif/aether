@@ -830,6 +830,12 @@ def _openai_messages(contents, system_instruction=None):
 # Set only while /api/chat/stream is running; receives each new piece of the reply.
 _STREAM_SINK=contextvars.ContextVar("aether_stream_sink",default=None)
 
+def _emit_stream_status(status):
+    sink = _STREAM_SINK.get()
+    if sink:
+        sink({"status": status})
+
+
 def _read_stream(response, sink):
     parts=[]
     for raw in response:
@@ -880,20 +886,23 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
 
 
 def aether_generate(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200,
-                    web_search=False, with_sources=False):
+                    web_search=False, with_sources=False, search_query=None):
     """Generate with Groq first; use OpenRouter only for transient Groq outages/limits."""
     if not GROQ_API_KEY:
         raise RuntimeError("GROQ_API_KEY is missing")
     sources=[]
     search_note=""
     if web_search:
+        _emit_stream_status("searching")
         try:
-            hits=tavily_search(_last_user_text(contents))
+            hits=tavily_search(search_query or _last_user_text(contents))
             system_instruction=(system_instruction or "")+"\n\n"+_tavily_context(hits)
             sources=[{"title":h["title"],"url":h["url"]} for h in hits]
         except Exception as exc:
             logger.warning("Tavily search failed; answering without live results: %s",str(exc)[:200])
             search_note="\n\nNote: Live web search was unavailable for this response, so the answer may not reflect the latest information."
+        finally:
+            _emit_stream_status("composing")
     has_images=any(isinstance(part,dict) and isinstance(part.get("image_url"),str)
                    for item in (contents or []) for part in (item.get("parts") or []))
     messages=_openai_messages(contents,system_instruction)
@@ -977,12 +986,67 @@ def _aether_personality_prompt(settings=None):
     )
 
 def _should_search_web(text):
-    # Explicit online requests always opt into search. Strong current-information
-    # topics trigger automatically, while casual mentions of "today" do not.
+    # Conservative fallback used only if the AI router is temporarily unavailable.
     explicit=r"\b(search (the )?(web|internet|online)|web search|search for|look up|lookup|browse|google|check online|on the internet|find (online|on the web))\b"
     topics=r"\b(news|price|prices|score|scores|result|results|schedule|weather|who won|next match|transfer|updates?|trending|current events|latest news)\b"
     current_question=r"\b(what happened|who won|what is happening|what's happening|what is going on|what's going on|today's|this week's)\b"
     return bool(re.search(explicit,text,re.I) or re.search(topics,text,re.I) or re.search(current_question,text,re.I))
+
+
+def _route_web_search(contents, user_text):
+    """Ask Groq whether this turn needs external evidence and, if so, what to search."""
+    text = str(user_text or "").strip()
+    if not text:
+        return False, ""
+
+    history = []
+    for item in (contents or [])[-8:]:
+        if not isinstance(item, dict):
+            continue
+        role = "AETHER" if item.get("role") == "model" else "User"
+        parts = item.get("parts") or []
+        body = " ".join(str(part.get("text") or "") for part in parts if isinstance(part, dict))
+        if body.strip():
+            history.append(f"{role}: {body.strip()[:700]}")
+    conversation = "\n".join(history[-8:]) or "(no earlier conversation)"
+
+    system = (
+        "You are AETHER's private web-search decision router. Decide whether the latest user turn "
+        "needs external web evidence before AETHER can answer reliably. Use the conversation to resolve "
+        "pronouns and references. SEARCH for current/changing facts, recent events, obscure or specialized "
+        "facts, specific entities or products whose details may be outside reliable general knowledge, "
+        "and factual claims that need verification. If the user asks for a current status, availability, "
+        "price, schedule, news, or live result, SEARCH. THINK for greetings, casual conversation, opinions, "
+        "creative writing, brainstorming, arithmetic, common stable facts, broad explanations, and questions "
+        "that can be answered from ordinary knowledge or the conversation. Do not search just because a "
+        "message contains a question or an unfamiliar word. When uncertain whether reliable knowledge is "
+        "enough, choose SEARCH. Return ONLY valid JSON: "
+        '{"decision":"SEARCH","query":"short, specific web search query"} or '
+        '{"decision":"THINK","query":""}. Never answer the user."
+    )
+    prompt = "Recent conversation:\n" + conversation + "\n\nLatest user turn:\n" + text[:1800]
+    token = _STREAM_SINK.set(None)
+    try:
+        raw = _provider_chat_completion(
+            "https://api.groq.com/openai/v1", GROQ_API_KEY, GROQ_MODEL,
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            0.0, 120, "Groq"
+        )
+        match = re.search(r"\{.*?\}", raw, re.S)
+        decision = json.loads(match.group(0)) if match else {}
+        if str(decision.get("decision", "")).strip().upper() == "SEARCH":
+            query = str(decision.get("query") or "").strip()
+            return True, (query or text)[:800]
+        if str(decision.get("decision", "")).strip().upper() == "THINK":
+            return False, ""
+        raise ValueError("Router returned an invalid decision")
+    except Exception as exc:
+        logger.warning("Web-search decision router failed; using conservative fallback: %s", str(exc)[:180])
+        fallback = _should_search_web(text)
+        return fallback, text if fallback else ""
+    finally:
+        _STREAM_SINK.reset(token)
+
 
 def _tavily_search_profile(query):
     """Choose freshness controls from intent without date-filtering evergreen research."""
@@ -1259,12 +1323,16 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     if image_parts and contents:
         contents[-1]["parts"].extend(image_parts)
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
+    if m.web_search is None:
+        web_search, search_query = _route_web_search(contents, user)
+    else:
+        web_search = bool(m.web_search)
+        search_query = user if web_search else ""
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False; error_code=None
     try:
         if web_search:
-            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True)
+            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True,search_query=search_query)
             # Only show the search badge when Tavily returned source chips.
             searched=bool(sources)
         else:
@@ -1291,7 +1359,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
 def chat_stream(m: Msg, request: Request, pid=Depends(current_profile)):
     events=queue.Queue()
     def run():
-        _STREAM_SINK.set(lambda piece: events.put({"delta":piece}))
+        _STREAM_SINK.set(lambda event: events.put(event if isinstance(event,dict) else {"delta":event}))
         try:
             events.put({"done":chat(m,request,pid)})
         except HTTPException as exc:
@@ -1305,7 +1373,7 @@ def chat_stream(m: Msg, request: Request, pid=Depends(current_profile)):
         while True:
             event=events.get()
             yield json.dumps(event)+"\n"
-            if "delta" not in event: return
+            if "done" in event or "error" in event: return
     return StreamingResponse(lines(),media_type="application/x-ndjson",
                              headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
 
@@ -1335,13 +1403,17 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
-    web_search=_should_search_web(user) if m.web_search is None else bool(m.web_search)
+    if m.web_search is None:
+        web_search, search_query = _route_web_search(contents, user)
+    else:
+        web_search = bool(m.web_search)
+        search_query = user if web_search else ""
     if web_search:
         system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Answer based on retrieved evidence, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False
     try:
         if web_search:
-            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True)
+            reply, sources = aether_generate(contents,system_instruction=system,web_search=True,with_sources=True,search_query=search_query)
             searched=bool(sources)
         else:
             reply=aether_generate(contents,system_instruction=system)
