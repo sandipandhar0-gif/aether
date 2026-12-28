@@ -44,7 +44,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt httpx
       - name: Compile Python
-        run: python -m compileall -q main.py aether_auth_isolation_test.py
+        run: python -m compileall -q main.py aether_auth_isolation_test.py aether_brain tools
+      - name: Install optional Phase 3 CPU model dependency
+        run: pip install --index-url https://download.pytorch.org/whl/cpu -r requirements-model.txt
       - name: Check browser JavaScript syntax
         run: |
           node --check static/app.js
