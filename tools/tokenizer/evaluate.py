@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aether_brain.language.corpus import prepare_text
 from aether_brain.language.sentencepiece_adapter import SentencePieceTokenizer
