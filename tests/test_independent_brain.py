@@ -1,5 +1,6 @@
 """Tests for AETHER's provider-independent multilingual brain foundation."""
 import unittest
+import unicodedata
 
 from aether_brain.core.engine import (
     BrainEngine, BrainRequest, Message, ModelNotReadyError,
@@ -25,6 +26,13 @@ class EmptyTestBackend:
         return "  "
 
 
+class InvalidNameBackend:
+    name = "  "
+
+    def generate(self, messages):
+        return "response"
+
+
 class IndependentBrainTests(unittest.TestCase):
     def test_tokenizer_preserves_bengali_words_and_marks(self):
         self.assertEqual(tokenize("আমি বাংলায় কথা বলি।"),
@@ -40,6 +48,48 @@ class IndependentBrainTests(unittest.TestCase):
     def test_tokenizer_preserves_devanagari_combining_marks(self):
         self.assertEqual(tokenize("हिन्दी भाषा"), ["हिन्दी", "भाषा"])
 
+    def test_tokenizer_preserves_samples_for_all_25_target_languages(self):
+        samples = {
+            "en": "Hello AETHER",
+            "bn": "আমি ভালো আছি",
+            "hi": "मैं ठीक हूँ",
+            "ur": "میں ٹھیک ہوں",
+            "ta": "நான் நலம்",
+            "te": "నేను బాగున్నాను",
+            "mr": "मी ठीक आहे",
+            "gu": "હું ઠીક છું",
+            "pa": "ਮੈਂ ਠੀਕ ਹਾਂ",
+            "kn": "ನಾನು ಚೆನ್ನಾಗಿದ್ದೇನೆ",
+            "ml": "എനിക്ക് സുഖമാണ്",
+            "or": "ମୁଁ ଭଲ ଅଛି",
+            "as": "মই ভালে আছোঁ",
+            "ne": "म ठिक छु",
+            "si": "මම හොඳින්",
+            "es": "Hola mundo",
+            "fr": "Bonjour monde",
+            "de": "Hallo Welt",
+            "pt": "Olá mundo",
+            "ar": "مرحبا بالعالم",
+            "ja": "こんにちは世界",
+            "ko": "안녕하세요 세계",
+            "zh": "你好世界",
+            "ru": "Привет мир",
+            "id": "Halo dunia",
+        }
+        self.assertEqual(set(samples), set(SUPPORTED_LANGUAGES))
+        for code, sample in samples.items():
+            with self.subTest(language=code):
+                expected = "".join(
+                    char for char in unicodedata.normalize("NFC", sample)
+                    if not char.isspace()
+                )
+                self.assertEqual("".join(tokenize(sample)), expected)
+
+    def test_tokenizer_preserves_romanized_and_code_mixed_text(self):
+        for sample in ("Ami bhalo achi", "Main theek hoon", "Ami am fine"):
+            with self.subTest(sample=sample):
+                self.assertEqual("".join(tokenize(sample)), sample.replace(" ", ""))
+
     def test_tokenizer_handles_empty_and_whitespace(self):
         self.assertEqual(tokenize("  \n\t "), [])
         self.assertEqual(token_count("AETHER is starting."), 4)
@@ -51,7 +101,7 @@ class IndependentBrainTests(unittest.TestCase):
     def test_supported_language_catalog_has_at_least_25_languages(self):
         self.assertGreaterEqual(len(SUPPORTED_LANGUAGES), 25)
         self.assertEqual(get_language_profile("bn").name, "Bengali")
-        self.assertEqual(get_language_profile("zh").script, "Hans/Hant")
+        self.assertEqual(get_language_profile("zh-Hans").script, "Hans/Hant")
         self.assertIsNone(get_language_profile("xx"))
 
     def test_catalog_contains_all_initial_target_codes(self):
@@ -62,9 +112,11 @@ class IndependentBrainTests(unittest.TestCase):
         }
         self.assertTrue(expected.issubset(SUPPORTED_LANGUAGES.keys()))
 
-    def test_message_rejects_unknown_role(self):
-        with self.assertRaises(ValueError):
-            Message("human", "hello")
+    def test_message_rejects_unknown_or_non_string_role(self):
+        for role in ("human", None, [], 42):
+            with self.subTest(role=role):
+                with self.assertRaises(ValueError):
+                    Message(role, "hello")
 
     def test_message_rejects_non_string_content(self):
         with self.assertRaises(ValueError):
@@ -105,6 +157,12 @@ class IndependentBrainTests(unittest.TestCase):
     def test_engine_rejects_empty_backend_response(self):
         with self.assertRaises(RuntimeError):
             BrainEngine(EmptyTestBackend()).generate(
+                BrainRequest([Message("user", "Hi")])
+            )
+
+    def test_engine_rejects_invalid_backend_name(self):
+        with self.assertRaises(RuntimeError):
+            BrainEngine(InvalidNameBackend()).generate(
                 BrainRequest([Message("user", "Hi")])
             )
 
