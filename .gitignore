@@ -19,3 +19,9 @@ android/captures/
 .DS_Store
 .idea/
 *.log
+
+# AETHER tokenizer experiment outputs (keep corpora and model artifacts local)
+artifacts/
+corpora/
+*.model
+*.vocab
