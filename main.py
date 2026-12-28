@@ -359,7 +359,9 @@ def readyz():
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": "groq" if GROQ_API_KEY else "unconfigured", "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
+    chat_engine = ("groq+openrouter-fallback" if GROQ_API_KEY and OPENROUTER_API_KEY
+                   else "groq" if GROQ_API_KEY else "openrouter" if OPENROUTER_API_KEY else "unconfigured")
+    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": chat_engine, "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
 
 
 _IMAGE_DAILY_PER_PROFILE_LIMIT = 5
@@ -1324,6 +1326,8 @@ def _ai_error_code(exc):
     Raw provider text stays server-side (logs only) — chat history and future
     prompts never see it, but the user finally sees WHY on screen."""
     text=str(exc).lower()
+    if "openrouter" in text:
+        return "ai-unavailable"
     if "429" in text or "quota" in text or "rate limit" in text or "exhausted" in text:
         return "groq-quota"
     if "401" in text or "402" in text or "403" in text or "api key" in text or "api_key" in text or "permission" in text or "key not valid" in text:
