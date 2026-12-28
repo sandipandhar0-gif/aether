@@ -890,7 +890,14 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
         except Exception:
             detail=body
         raise RuntimeError(f"{provider} HTTP {exc.code}: {str(detail)[:300]}") from exc
+    # OpenRouter may return HTTP 200 with an error envelope or an empty
+    # completion when a reasoning model consumes the output budget internally.
     choices=result.get("choices") or []
+    api_error=result.get("error") or (choices[0].get("error") if choices else None)
+    if api_error:
+        code=api_error.get("code") if isinstance(api_error,dict) else ""
+        detail=api_error.get("message") if isinstance(api_error,dict) else str(api_error)
+        raise RuntimeError(f"{provider} completion error {code}: {str(detail or api_error)[:240]}")
     message=(choices[0].get("message") or {}) if choices else {}
     answer=message.get("content")
     if isinstance(answer,list):
@@ -938,10 +945,22 @@ def _groq_or_openrouter_chat(model, messages, temperature, max_output_tokens, ha
         else:
             logger.warning("GROQ_API_KEY is not configured; using OpenRouter for this request.")
         backup_model=OPENROUTER_VISION_MODEL if has_images else OPENROUTER_MODEL
-        return _provider_chat_completion(
-            "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
-            messages, temperature, max_output_tokens, "OpenRouter"
-        )
+        try:
+            return _provider_chat_completion(
+                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
+                messages, temperature, max_output_tokens, "OpenRouter"
+            )
+        except RuntimeError as backup_exc:
+            # Retry a blank free-model completion once with a larger token
+            # budget. The model remains on the configured free endpoint.
+            if "returned an empty response" not in str(backup_exc).lower():
+                raise
+            retry_tokens=min(max(int(max_output_tokens)*3, 400), 2400)
+            logger.warning("OpenRouter returned an empty completion; retrying once with %s output tokens.", retry_tokens)
+            return _provider_chat_completion(
+                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
+                messages, temperature, retry_tokens, "OpenRouter"
+            )
     finally:
         _STREAM_OUTPUT_STARTED.reset(stream_token)
 
@@ -1165,7 +1184,8 @@ def _route_web_search(contents, user_text):
     token = _STREAM_SINK.set(None)
     try:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
-        raw = _groq_or_openrouter_chat(GROQ_MODEL,messages,0.0,120)
+        # A free router may select a reasoning model; leave room for its internal reasoning.
+        raw = _groq_or_openrouter_chat(GROQ_MODEL,messages,0.0,400)
         match = re.search(r"\{.*?\}", raw, re.S)
         decision = json.loads(match.group(0)) if match else {}
         if str(decision.get("decision", "")).strip().upper() == "SEARCH":
@@ -1313,7 +1333,7 @@ def store_memories(user_text, profile_id):
     existing_context = "\n".join("- "+item for item in existing) if existing else "(none)"
     prompt=("Read the user's latest message and extract useful, durable personal context for future chats. Capture a broad range, not just games: hobbies and activities (sports, gaming, music, art, reading, coding, etc.), favorites (teams, players, songs, artists, movies, food, places, colors, and other favorites), interests, skills they are learning, goals and ambitions, preferences, ongoing projects, and important non-sensitive life context. Only save information the user clearly stated; don't turn a one-time mention into a favorite, don't infer, and don't save temporary moods or trivial details. Keep each memory as a concise standalone fact in the user's own meaning. Avoid duplicates and overly broad statements. Do not save a fact if it is already represented by one of the user's existing memories listed below. Do not save sensitive personal information, health details, precise location, contact details, secrets, or passwords. Return ONLY a JSON array of short strings, up to 4 items; return [] if nothing new and durable/useful.\n\nExisting memories for this same user (for duplicate avoidance only):\n"+existing_context)
     try:
-        raw=aether_generate([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=250)
+        raw=aether_generate([{"role":"user","parts":[{"text":user_text}]}],system_instruction=prompt,temperature=0.1,max_output_tokens=500)
         raw=re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$","",raw.strip(),flags=re.I)
         items=json.loads(raw)
         if isinstance(items,list):
