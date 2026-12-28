@@ -73,6 +73,25 @@ class GroqProviderTests(unittest.TestCase):
         self.assertEqual(answer, "backup answer")
         self.assertEqual(call.call_count, 2)
 
+    def test_stream_rate_limit_code_uses_openrouter_before_any_output(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[RuntimeError("Groq stream error: rate_limit_exceeded"), "backup answer"]) as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        self.assertEqual(answer, "backup answer")
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
+
+    def test_stream_error_after_partial_output_does_not_replay_on_openrouter(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        def partial_then_error(*args, **kwargs):
+            main._STREAM_OUTPUT_STARTED.set(True)
+            raise RuntimeError("Groq HTTP 429: rate limit")
+        with patch.object(main, "_provider_chat_completion", side_effect=partial_then_error) as call:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        call.assert_called_once()
+
     def test_auth_failure_does_not_trigger_fallback(self):
         main.OPENROUTER_API_KEY = "router-test-key"
         with patch.object(main, "_provider_chat_completion",
