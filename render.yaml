@@ -13,7 +13,15 @@ services:
         fromDatabase:
           name: aether-db
           property: connectionString
-      - key: GEMINI_API_KEY
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CF_ACCOUNT_ID
+        sync: false
+      - key: CF_API_TOKEN
         sync: false
       - key: AETHER_COOKIE_SECURE
         value: "1"
