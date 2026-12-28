@@ -31,5 +31,5 @@ Create a provider-independent foundation that can later host a language model tr
 Run from the repository root:
 
 ```powershell
-python -m unittest tests.test_independent_brain -v
+python -m unittest discover -s tests -p "test_independent_brain.py" -v
 ```
