@@ -19,8 +19,10 @@ class Message:
     content: str
 
     def __post_init__(self) -> None:
-        if self.role not in {"system", "user", "assistant", "tool"}:
-            raise ValueError(f"unsupported message role: {self.role}")
+        if not isinstance(self.role, str) or self.role not in {
+            "system", "user", "assistant", "tool"
+        }:
+            raise ValueError("role must be one of: system, user, assistant, tool")
         if not isinstance(self.content, str) or not self.content.strip():
             raise ValueError("message content must be a non-empty string")
 
@@ -89,7 +91,10 @@ class BrainEngine:
             raise ModelNotReadyError(
                 "AETHER's independent language model is not trained or configured yet."
             )
-        backend_name = self._backend.name
+        try:
+            backend_name = self._backend.name
+        except Exception as exc:
+            raise RuntimeError("the local backend name could not be read") from exc
         if not isinstance(backend_name, str) or not backend_name.strip():
             raise RuntimeError("the local backend must provide a non-empty name")
         answer = self._backend.generate(request.messages)
@@ -98,6 +103,6 @@ class BrainEngine:
         input_text = "\n".join(message.content for message in request.messages)
         return BrainResponse(
             text=answer.strip(),
-            backend=backend_name,
+            backend=backend_name.strip(),
             input_token_count=len(tokenize(input_text)),
         )
