@@ -30,12 +30,13 @@
     const plugin=tts();if(!plugin)return Promise.resolve();
     const clean=String(text).replace(/```[\s\S]*?```/g,' code is on screen. ').replace(/https?:\/\/\S+/g,'').replace(/[*#`_]/g,'').slice(0,700);
     const lang=/[\u0980-\u09ff]/.test(clean)?'bn-IN':/[\u0900-\u097f]/.test(clean)?'hi-IN':'en-IN';
-    return plugin.stop().catch(()=>{}).then(()=>plugin.speak({text:clean,lang,rate:1,pitch:1})).catch(()=>{});
+    const state=on=>window.dispatchEvent(new CustomEvent('aether-speaking',{detail:on}));
+    return plugin.stop().catch(()=>{}).then(()=>{state(true);return plugin.speak({text:clean,lang,rate:1,pitch:1});}).catch(()=>{}).finally(()=>state(false));
   }
   let byVoice=false,waiting=false;
   document.addEventListener('submit',e=>{
     if(e.target!==form)return;
-    const spoken=byVoice;byVoice=false;
+    const spoken=byVoice||window.AETHER_ORB===true;byVoice=false;
     tts()?.stop().catch(()=>{});
     const text=input.value,command=document.querySelector('#attachment-tray')?.children.length?null:parse(text);
     if(!command){waiting=spoken;return;}

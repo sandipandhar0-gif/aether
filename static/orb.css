@@ -1,0 +1,20 @@
+/* AETHER orb screen: app only (orb.js creates it only inside the app). */
+#orb-screen{position:fixed;inset:0;z-index:500;display:flex;flex-direction:column;align-items:center;gap:14px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px calc(env(safe-area-inset-bottom,0px) + 14px);background:radial-gradient(80% 45% at 50% 34%,#0c2b2d,#06080a 70%);color:#eef0f0}
+#orb-screen[hidden]{display:none}
+.orb-top{display:flex;justify-content:space-between;align-items:center;width:100%;letter-spacing:.3em;font-size:13px}
+.orb-top button{letter-spacing:0;padding:10px 14px;border-radius:30px;border:1px solid #24393b;background:none;color:#eef0f0}
+#orb{flex:0 0 auto;width:190px;height:190px;margin:5vh 0 10px;border:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#eaffff,#43e0dc 25%,#0f7a7d 60%,#052a2e);box-shadow:0 0 40px #2fd3d0aa,0 0 110px #2fd3d055,inset 0 0 30px #bffcf8;animation:orb-breathe 4s ease-in-out infinite}
+#orb-screen[data-state=listening] #orb{animation:orb-pulse .9s ease-in-out infinite}
+#orb-screen[data-state=thinking] #orb{animation:orb-think 1.6s linear infinite}
+#orb-screen[data-state=speaking] #orb{animation:orb-pulse .45s ease-in-out infinite}
+@keyframes orb-breathe{50%{transform:scale(1.05)}}
+@keyframes orb-pulse{50%{transform:scale(1.14);box-shadow:0 0 70px #2fd3d0,0 0 160px #2fd3d088,inset 0 0 40px #fff}}
+@keyframes orb-think{50%{filter:hue-rotate(60deg) brightness(1.2);transform:scale(.94)}}
+#orb-status{min-height:20px;font:13px ui-monospace,monospace;color:#2fd3d0;text-align:center}
+#orb-reply{flex:1;min-height:0;width:100%;overflow-y:auto;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:16px}
+.orb-bar{display:flex;gap:8px;width:100%}
+.orb-bar input{flex:1;min-width:0;padding:14px 18px;border-radius:30px;border:1px solid #24393b;background:#0d1415;color:#eef0f0;font-size:16px;outline:none}
+.orb-bar button{width:50px;height:50px;border:0;border-radius:50%;background:#2fd3d0;color:#052021;font-size:20px}
+#orb-open{width:44px;height:44px;border-radius:50%;border:1px solid #2fd3d0;background:radial-gradient(circle at 35% 30%,#eaffff,#2fd3d0 35%,#063a3d)}
+@media(prefers-reduced-motion:reduce){#orb{animation:none!important}}
+.topbar #orb-open{flex:0 0 40px;width:40px;height:40px;margin-left:auto;margin-right:8px}.topbar #orb-open~#clear{margin-left:0}
