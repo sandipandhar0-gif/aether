@@ -984,9 +984,9 @@ def _groq_or_openrouter_chat(model, messages, temperature, max_output_tokens, ha
 
 def aether_generate(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200,
                     web_search=False, with_sources=False, search_query=None):
-    """Generate with Groq first; use OpenRouter only for transient Groq outages/limits."""
-    if not GROQ_API_KEY and not OPENROUTER_API_KEY:
-        raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
+    """Generate with Groq, then OpenRouter, then Gnani for transient provider failures."""
+    if not GROQ_API_KEY and not OPENROUTER_API_KEY and not GNANI_API_KEY:
+        raise RuntimeError("GROQ_API_KEY, OPENROUTER_API_KEY, and GNANI_API_KEY are all missing")
     sources=[]
     search_note=""
     if web_search:
