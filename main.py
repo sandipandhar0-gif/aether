@@ -1145,9 +1145,9 @@ def _web_search_decision(contents, user_text, setting=None):
         and not must_verify
         and not re.search(r"[?？]", str(user_text or ""))
         and not re.search(
-            r"\\b(explain|define|describe|compare|review|find|search|look up|"
+            r"\b(explain|define|describe|compare|review|find|search|look up|"
             r"who|what|when|where|why|how|which|can you|could you|tell me|"
-            r"show me|latest|current|news|price|score|release date)\\b",
+            r"show me|latest|current|news|price|score|release date )\b",
             str(user_text or ""), re.I
         )
     )
