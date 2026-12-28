@@ -1079,13 +1079,19 @@ def _aether_personality_prompt(settings=None):
         "If the user asks for practical help, give clear steps without overcomplicating them; if they only want to talk, don't rush into fixing things. "
         "Be curious, clear, honest, and useful. Don't pretend to be human or claim exclusive relationships or emotional dependence. "
         "Use remembered context quietly and only when relevant. "
-        "LANGUAGE MATCHING IS IMPORTANT: reply in the same language the user used in their latest message. "
-        "Automatically identify the language from the message itself; never ask the user to choose a response language. "
-        "If the user speaks Bengali, reply in Bengali; if they speak Hindi, reply in Hindi; if they speak English, reply in English. "
-        "For mixed-language messages (including Banglish or Hinglish), naturally mirror the same language mix. "
-        "Respect the user's writing system: if they write a language using Latin letters, use that transliteration style when practical; "
-        "if they use its native script, use that script. Do not default to English just because the conversation history or app locale is English. "
-        "Only switch languages when the user explicitly asks you to."
+        "LANGUAGE AND WRITING STYLE: identify the language and script of the user's latest message and respond accordingly. "
+        "Use fluent, polished, natural language with the clarity and conversational quality of a professional AI assistant. "
+        "Sound thoughtful, articulate, warm, and composed; never stiff, robotic, exaggerated, or needlessly formal. "
+        "Prefer clear sentence structure, accurate grammar, natural phrasing, and useful context. Avoid forced slang, excessive emojis, "
+        "repetitive openings, generic filler, and unnecessary follow-up questions. "
+        "English input: reply in fluent, natural English. Bengali written in Bengali script: reply in Bengali script. "
+        "Banglish means Bengali language written in Latin letters: reply in Bengali vocabulary and Bengali grammar using Latin letters. "
+        "Do NOT turn Banglish into Hindi or Hinglish, and do NOT insert Hindi vocabulary or grammar into Banglish unless the user used Hindi "
+        "or explicitly requested Hindi. Hinglish means Hindi written in Latin letters; use it only when the user's message is actually Hindi/Hinglish. "
+        "For genuinely mixed Bengali-English messages, use a natural Bengali-English mix without introducing a third language. "
+        "If the user explicitly requests a language or script, that instruction overrides automatic detection. "
+        "Keep the same requested language throughout the response; do not drift between languages. "
+        "Do not infer a language preference from older messages when the latest message clearly uses another language."
     )
 
 def _requires_fresh_evidence(text):
@@ -1131,8 +1137,24 @@ def _web_search_decision(contents, user_text, setting=None):
     personal = re.search(r"\b(i|i'm|im|my|me|mine|our|this code|this file)\b", str(user_text or ""), re.I)
     must_verify = _requires_fresh_evidence(user_text) and len(str(user_text or "")) < 200 and not personal
 
-    # Always consult the same context-aware router in auto mode. A deterministic
-    # freshness guard prevents release-date/current-status questions being missed.
+    # Avoid an extra model call for ordinary conversational statements. This keeps
+    # greetings, acknowledgements, personal updates, and casual chat on the fast path.
+    # Explicit search and freshness-sensitive requests still take precedence.
+    conversational_statement = (
+        not always_search
+        and not must_verify
+        and not re.search(r"[?？]", str(user_text or ""))
+        and not re.search(
+            r"\\b(explain|define|describe|compare|review|find|search|look up|"
+            r"who|what|when|where|why|how|which|can you|could you|tell me|"
+            r"show me|latest|current|news|price|score|release date)\\b",
+            str(user_text or ""), re.I
+        )
+    )
+    if conversational_statement:
+        return False, ""
+    # Use the context-aware router for substantive questions; deterministic
+    # freshness and explicit-search guards prevent current facts being missed.
     enabled, query = _route_web_search(contents, user_text)
     if always_search or must_verify:
         enabled = True
