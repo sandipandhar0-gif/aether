@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg, sqlite3, json, os, re, urllib.request, urllib.error, urllib.parse, time, hashlib, hmac, secrets, base64, uuid, logging, threading
-import contextvars, queue
+import contextvars, queue, subprocess
 from fastapi.responses import StreamingResponse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -1028,7 +1028,7 @@ def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
                        value.encode(),b"\r\n"])
     chunks.extend([f"--{boundary}\r\n".encode(),
                    f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
-                   f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
+                   f"Content-Type: {normalized_mime}\r\n\r\n".encode(),audio,b"\r\n",
                    f"--{boundary}--\r\n".encode()])
     base="https://api.groq.com/openai/v1" if provider=="Groq" else "https://openrouter.ai/api/v1"
     headers={"Authorization":"Bearer "+api_key,
@@ -1058,9 +1058,26 @@ def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
 def _gnani_transcribe(audio, mime_type):
     """Use Gnani Prisma v3 for short multilingual clips (maximum 30 seconds)."""
     boundary="----AetherGnaniAudio"+uuid.uuid4().hex
-    filename={"audio/webm":"recording.webm","audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
+    normalized_mime=(mime_type or "application/octet-stream").split(";",1)[0].strip().lower()
+    # Prisma documents WAV, MP3, OGG, FLAC, AAC and M4A. Browser MediaRecorder
+    # commonly emits WebM, so transcode that container to WAV on the server.
+    if normalized_mime=="audio/webm":
+        try:
+            converted=subprocess.run(
+                ["ffmpeg","-hide_banner","-loglevel","error","-f","webm","-i","pipe:0",
+                 "-ac","1","-ar","16000","-f","wav","pipe:1"],
+                input=audio,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                timeout=30,check=True,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError("Gnani voice fallback requires FFmpeg for WebM recordings.") from exc
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("Gnani could not convert this WebM recording for transcription.") from exc
+        audio=converted.stdout
+        normalized_mime="audio/wav"
+    filename={"audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
               "audio/wav":"recording.wav","audio/mpeg":"recording.mp3","audio/aac":"recording.aac",
-              "audio/flac":"recording.flac"}.get(mime_type,"recording.bin")
+              "audio/flac":"recording.flac"}.get(normalized_mime,"recording.bin")
     fields=[("model",GNANI_STT_MODEL),("language_code","indic-auto"),("format","verbatim")]
     chunks=[]
     for name,value in fields:
