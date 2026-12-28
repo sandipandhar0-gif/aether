@@ -1,0 +1,2 @@
+# Optional Phase 2 tooling. Not installed by the production application.
+sentencepiece>=0.2.0,<0.3
