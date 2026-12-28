@@ -1,33 +1,36 @@
-"""A small Unicode-aware tokenizer baseline for corpus experiments.
+"""Unicode-aware tokenizer baseline for multilingual corpus experiments.
 
-This is deliberately not presented as a trained language model or a production
-subword tokenizer. It preserves token surfaces so later training experiments
-can compare tokenization strategies without losing Bengali or other scripts.
+This is intentionally a transparent baseline, not a trained subword tokenizer.
+It normalizes canonically equivalent Unicode text to NFC and keeps combining
+marks with their base letters across supported writing systems.
 """
-
 from __future__ import annotations
 
 import unicodedata
 
 
 def _is_word_character(character: str) -> bool:
-    """Treat letters, numbers and combining marks as parts of a word."""
+    """Return whether a code point belongs inside a lexical token."""
     category = unicodedata.category(character)
     return category[0] in {"L", "N", "M"} or character == "_"
 
 
 def tokenize(text: str) -> list[str]:
-    """Split text into Unicode words and individual punctuation/symbol tokens.
+    """Split normalized text into words and punctuation/symbol tokens.
 
-    Combining marks are kept with their base letters, which is essential for
-    Bengali, Devanagari and many other scripts. Whitespace is not emitted.
+    Whitespace is omitted. Letters, numbers, and combining marks remain
+    together, which avoids breaking Bengali, Devanagari and other scripts.
+    This simple tokenizer does not perform language-specific word segmentation
+    for scripts that do not use spaces; that requires a later dedicated stage.
     """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
 
+    normalized = unicodedata.normalize("NFC", text)
     tokens: list[str] = []
     current: list[str] = []
-    for character in text:
+
+    for character in normalized:
         if _is_word_character(character):
             current.append(character)
             continue
@@ -36,6 +39,7 @@ def tokenize(text: str) -> list[str]:
             current.clear()
         if not character.isspace():
             tokens.append(character)
+
     if current:
         tokens.append("".join(current))
     return tokens
