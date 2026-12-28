@@ -7,20 +7,38 @@ can compare tokenization strategies without losing Bengali or other scripts.
 
 from __future__ import annotations
 
-import re
+import unicodedata
 
-_TOKEN_PATTERN = re.compile(r"\w+|[^\w\s]", flags=re.UNICODE)
+
+def _is_word_character(character: str) -> bool:
+    """Treat letters, numbers and combining marks as parts of a word."""
+    category = unicodedata.category(character)
+    return category[0] in {"L", "N", "M"} or character == "_"
 
 
 def tokenize(text: str) -> list[str]:
-    """Split text into Unicode word and punctuation tokens.
+    """Split text into Unicode words and individual punctuation/symbol tokens.
 
-    Bengali, Latin, Devanagari and other Unicode letters remain intact.
-    Whitespace is intentionally not emitted as a token in this baseline.
+    Combining marks are kept with their base letters, which is essential for
+    Bengali, Devanagari and many other scripts. Whitespace is not emitted.
     """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    return _TOKEN_PATTERN.findall(text)
+
+    tokens: list[str] = []
+    current: list[str] = []
+    for character in text:
+        if _is_word_character(character):
+            current.append(character)
+            continue
+        if current:
+            tokens.append("".join(current))
+            current.clear()
+        if not character.isspace():
+            tokens.append(character)
+    if current:
+        tokens.append("".join(current))
+    return tokens
 
 
 def token_count(text: str) -> int:
