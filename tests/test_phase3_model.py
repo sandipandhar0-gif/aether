@@ -40,9 +40,9 @@ class Phase3ModelTests(unittest.TestCase):
             corpus = Path(directory) / "tiny-corpus.txt"
             checkpoint = Path(directory) / "tiny-model.pt"
             corpus.write_text(
-                "AETHER learns from approved text.\\n"
-                "A small language model predicts the next token.\\n"
-                "This is a local training smoke test.\\n",
+                "AETHER learns from approved text.\n"
+                "A small language model predicts the next token.\n"
+                "This is a local training smoke test.\n",
                 encoding="utf-8",
             )
             subprocess.run(
