@@ -19,12 +19,12 @@ class UnifiedWebSearchRoutingTests(unittest.TestCase):
         self.assertEqual(query, "")
         router.assert_called_once()
 
-    def test_legacy_off_still_thinks_for_stable_casual_question(self):
-        with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
+    def test_legacy_off_skips_router_for_simple_greeting_fast_path(self):
+        with patch.object(main, "_route_web_search",
+                          side_effect=AssertionError("simple greeting must use fast path")):
             enabled, query = main._web_search_decision([], "Hello AETHER", False)
         self.assertFalse(enabled)
         self.assertEqual(query, "")
-        router.assert_called_once()
 
     def test_release_date_is_searched_even_if_router_says_think(self):
         with patch.object(main, "_route_web_search", return_value=(False, "")) as router:
