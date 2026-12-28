@@ -22,9 +22,10 @@ def main() -> int:
         chunks = []
         for source in manifest["sources"]:
             raw = Path(source["path"]).read_text(encoding="utf-8")
-            normalized = prepare_text(raw)
-            if normalized:
-                chunks.append(normalized)
+            for line in raw.splitlines():
+                normalized = prepare_text(line)
+                if normalized:
+                    chunks.append(normalized)
     except (CorpusManifestError, OSError, UnicodeError) as exc:
         parser.error(str(exc))
     args.output.parent.mkdir(parents=True, exist_ok=True)
