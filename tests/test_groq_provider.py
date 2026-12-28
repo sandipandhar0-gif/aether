@@ -21,16 +21,19 @@ class GroqProviderTests(unittest.TestCase):
     def setUp(self):
         self.groq_key = main.GROQ_API_KEY
         self.router_key = main.OPENROUTER_API_KEY
+        self.router_model = main.OPENROUTER_MODEL
         self.vision_model = main.OPENROUTER_VISION_MODEL
         self.transcription_model = main.OPENROUTER_TRANSCRIPTION_MODEL
         main.GROQ_API_KEY = "groq-test-key"
         main.OPENROUTER_API_KEY = ""
+        main.OPENROUTER_MODEL = "openrouter/free"
         main.OPENROUTER_VISION_MODEL = "vision-test-model"
         main.OPENROUTER_TRANSCRIPTION_MODEL = "openai/whisper-large-v3"
 
     def tearDown(self):
         main.GROQ_API_KEY = self.groq_key
         main.OPENROUTER_API_KEY = self.router_key
+        main.OPENROUTER_MODEL = self.router_model
         main.OPENROUTER_VISION_MODEL = self.vision_model
         main.OPENROUTER_TRANSCRIPTION_MODEL = self.transcription_model
 
@@ -64,6 +67,7 @@ class GroqProviderTests(unittest.TestCase):
         self.assertEqual(call.call_count, 2)
         self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
         self.assertEqual(call.call_args.args[-1], "OpenRouter")
+        self.assertEqual(call.call_args.args[2], "openrouter/free")
 
     def test_transient_network_failure_uses_openrouter(self):
         main.OPENROUTER_API_KEY = "router-test-key"
