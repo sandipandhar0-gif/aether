@@ -27,7 +27,7 @@ def main() -> int:
         model_type=args.model_type,
         vocab_size=args.vocab_size,
         character_coverage=args.character_coverage,
-        normalization_rule_name="nfc",
+        normalization_rule_name="identity",  # Inputs are NFC-normalized by the preparation step.
         shuffle_input_sentence=False,
         input_sentence_size=0,
         hard_vocab_limit=False,
