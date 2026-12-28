@@ -44,7 +44,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt httpx
       - name: Compile Python
-        run: python -m compileall -q main.py aether_auth_isolation_test.py
+        run: python -m compileall -q main.py aether_auth_isolation_test.py aether_brain tools
       - name: Check browser JavaScript syntax
         run: |
           node --check static/app.js
