@@ -1,15 +1,13 @@
-"""Tests for AETHER's provider-independent brain foundation."""
-
+"""Tests for AETHER's provider-independent multilingual brain foundation."""
 import unittest
 
 from aether_brain.core.engine import (
-    BrainEngine,
-    BrainRequest,
-    LanguageModelBackend,
-    Message,
-    ModelNotReadyError,
+    BrainEngine, BrainRequest, Message, ModelNotReadyError,
 )
 from aether_brain.language.tokenizer import token_count, tokenize
+from aether_brain.language.languages import (
+    SUPPORTED_LANGUAGES, get_language_profile,
+)
 from aether_brain.personality import PersonaProfile
 
 
@@ -20,30 +18,82 @@ class EchoTestBackend:
         return "Local test response"
 
 
+class EmptyTestBackend:
+    name = "empty-test-backend"
+
+    def generate(self, messages):
+        return "  "
+
+
 class IndependentBrainTests(unittest.TestCase):
-    def test_tokenizer_preserves_bengali_words(self):
-        self.assertEqual(tokenize("আমি বাংলায় কথা বলি।"), ["আমি", "বাংলায়", "কথা", "বলি", "।"])
+    def test_tokenizer_preserves_bengali_words_and_marks(self):
+        self.assertEqual(tokenize("আমি বাংলায় কথা বলি।"),
+                         ["আমি", "বাংলায়", "কথা", "বলি", "।"])
 
     def test_tokenizer_handles_mixed_scripts_and_punctuation(self):
-        self.assertEqual(tokenize("Hello, আমি AETHER!"), ["Hello", ",", "আমি", "AETHER", "!"])
+        self.assertEqual(tokenize("Hello, আমি AETHER!"),
+                         ["Hello", ",", "আমি", "AETHER", "!"])
 
-    def test_token_count(self):
+    def test_tokenizer_normalizes_canonically_equivalent_text(self):
+        self.assertEqual(tokenize("cafe\u0301"), ["café"])
+
+    def test_tokenizer_preserves_devanagari_combining_marks(self):
+        self.assertEqual(tokenize("हिन्दी भाषा"), ["हिन्दी", "भाषा"])
+
+    def test_tokenizer_handles_empty_and_whitespace(self):
+        self.assertEqual(tokenize("  \n\t "), [])
         self.assertEqual(token_count("AETHER is starting."), 4)
+
+    def test_tokenizer_rejects_non_string(self):
+        with self.assertRaises(TypeError):
+            tokenize(None)
+
+    def test_supported_language_catalog_has_at_least_25_languages(self):
+        self.assertGreaterEqual(len(SUPPORTED_LANGUAGES), 25)
+        self.assertEqual(get_language_profile("bn").name, "Bengali")
+        self.assertEqual(get_language_profile("zh").script, "Hans/Hant")
+        self.assertIsNone(get_language_profile("xx"))
+
+    def test_catalog_contains_all_initial_target_codes(self):
+        expected = {
+            "en", "bn", "hi", "ur", "ta", "te", "mr", "gu", "pa", "kn",
+            "ml", "or", "as", "ne", "si", "es", "fr", "de", "pt", "ar",
+            "ja", "ko", "zh", "ru", "id",
+        }
+        self.assertTrue(expected.issubset(SUPPORTED_LANGUAGES.keys()))
 
     def test_message_rejects_unknown_role(self):
         with self.assertRaises(ValueError):
             Message("human", "hello")
 
+    def test_message_rejects_non_string_content(self):
+        with self.assertRaises(ValueError):
+            Message("user", 42)
+
     def test_request_requires_user_as_last_message(self):
         with self.assertRaises(ValueError):
             BrainRequest([Message("assistant", "hello")])
 
+    def test_request_rejects_non_message_items(self):
+        with self.assertRaises(TypeError):
+            BrainRequest(["hello"])
+
+    def test_request_copies_and_freezes_messages_and_metadata(self):
+        metadata = {"source": "unit-test"}
+        messages = [Message("user", "Hi")]
+        request = BrainRequest(messages, metadata=metadata)
+        messages.clear()
+        metadata["source"] = "changed"
+        self.assertEqual(len(request.messages), 1)
+        self.assertEqual(request.metadata["source"], "unit-test")
+        with self.assertRaises(TypeError):
+            request.metadata["new"] = "value"
+
     def test_engine_does_not_fake_answer_without_local_model(self):
         engine = BrainEngine()
         self.assertFalse(engine.is_ready)
-        request = BrainRequest([Message("user", "Hello AETHER")])
         with self.assertRaises(ModelNotReadyError):
-            engine.generate(request)
+            engine.generate(BrainRequest([Message("user", "Hello AETHER")]))
 
     def test_engine_uses_only_injected_local_backend(self):
         engine = BrainEngine(EchoTestBackend())
@@ -51,6 +101,16 @@ class IndependentBrainTests(unittest.TestCase):
         self.assertEqual(response.text, "Local test response")
         self.assertEqual(response.backend, "test-local-backend")
         self.assertEqual(response.input_token_count, 1)
+
+    def test_engine_rejects_empty_backend_response(self):
+        with self.assertRaises(RuntimeError):
+            BrainEngine(EmptyTestBackend()).generate(
+                BrainRequest([Message("user", "Hi")])
+            )
+
+    def test_engine_rejects_invalid_request_object(self):
+        with self.assertRaises(TypeError):
+            BrainEngine(EchoTestBackend()).generate("not a request")
 
     def test_personality_is_separate_from_model(self):
         persona = PersonaProfile()
