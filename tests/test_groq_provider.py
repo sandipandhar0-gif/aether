@@ -206,8 +206,10 @@ class GroqProviderTests(unittest.TestCase):
                     io.BytesIO(json.dumps({"error": {"message": "quota exhausted"}}).encode())
                 )
             return FakeResp({"success": True, "transcript": "আমি ভালো আছি"})
-        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
-            transcript = main.groq_transcribe(b"fake-audio", "audio/webm")
+        converted = MagicMock(stdout=b"converted-wav")
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen), \
+             patch.object(main.subprocess, "run", return_value=converted) as ffmpeg:
+            transcript = main.groq_transcribe(b"fake-audio", "audio/webm;codecs=opus")
         self.assertEqual(transcript, "আমি ভালো আছি")
         self.assertEqual(captured[2].full_url, "https://api.vachana.ai/stt/v3")
         headers = dict(captured[2].header_items())
@@ -215,6 +217,9 @@ class GroqProviderTests(unittest.TestCase):
         self.assertIn(b"audio_file", captured[2].data)
         self.assertIn(b"prisma-v3.0", captured[2].data)
         self.assertIn(b"indic-auto", captured[2].data)
+        self.assertIn(b"audio/wav", captured[2].data)
+        self.assertIn(b"converted-wav", captured[2].data)
+        ffmpeg.assert_called_once()
 
     def test_missing_both_provider_keys_fails_clearly(self):
         main.GROQ_API_KEY = ""
