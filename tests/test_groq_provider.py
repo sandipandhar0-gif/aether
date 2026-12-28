@@ -211,5 +211,33 @@ class AIErrorCodeTests(unittest.TestCase):
         self.assertIn("credentials", main._friendly_reply_suffix("groq-key"))
 
 
+
+class ConversationStyleTests(unittest.TestCase):
+    def test_personality_prompt_defines_professional_language_and_banglish(self):
+        prompt = main._aether_personality_prompt()
+        self.assertIn("professional AI assistant", prompt)
+        self.assertIn("Bengali vocabulary and Bengali grammar using Latin letters", prompt)
+        self.assertIn("Do NOT turn Banglish into Hindi or Hinglish", prompt)
+        self.assertIn("explicitly requests a language or script", prompt)
+
+    def test_casual_statement_skips_extra_search_router_call(self):
+        with patch.object(main, "_route_web_search",
+                          side_effect=AssertionError("casual chat must not call router")):
+            enabled, query = main._web_search_decision(
+                [], "I had a really nice day today", None
+            )
+        self.assertFalse(enabled)
+        self.assertEqual(query, "")
+
+    def test_substantive_question_still_uses_search_router(self):
+        with patch.object(main, "_route_web_search", return_value=(False, "")) as route:
+            enabled, query = main._web_search_decision(
+                [], "Can you explain how a graphics card works?", None
+            )
+        route.assert_called_once()
+        self.assertFalse(enabled)
+        self.assertEqual(query, "")
+
+
 if __name__ == "__main__":
     unittest.main()
