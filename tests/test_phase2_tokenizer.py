@@ -67,8 +67,10 @@ class PhaseTwoTests(unittest.TestCase):
 
     def test_manifest_rejects_path_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root.parent / "outside.txt").write_text("x")
+            base = Path(tmp)
+            root = base / "manifestdir"
+            root.mkdir()
+            (base / "outside.txt").write_text("x")
             data = {"version": 1, "sources": [{
                 "path": "../outside.txt", "license": "CC0", "origin": "test",
                 "languages": ["en"], "sha256": hashlib.sha256(b"x").hexdigest(),
