@@ -121,6 +121,33 @@ class GroqProviderTests(unittest.TestCase):
         self.assertEqual(answer, "image understood")
         self.assertEqual(call.call_args.args[2], "vision-test-model")
 
+    def test_openrouter_empty_fallback_retries_once_with_larger_budget(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[
+                              RuntimeError("Groq HTTP 429: rate limit"),
+                              RuntimeError("OpenRouter returned an empty response"),
+                              "backup answer",
+                          ]) as call:
+            answer = main.aether_generate(
+                [{"role": "user", "parts": [{"text": "hi"}]}],
+                max_output_tokens=120,
+            )
+        self.assertEqual(answer, "backup answer")
+        self.assertEqual(call.call_count, 3)
+        self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
+        self.assertEqual(call.call_args.args[5], 400)
+
+    def test_openrouter_http_200_error_envelope_is_not_accepted_as_answer(self):
+        response = FakeResp({"error": {"code": 503, "message": "provider unavailable"}})
+        with patch.object(main.urllib.request, "urlopen", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "provider unavailable"):
+                main._provider_chat_completion(
+                    "https://openrouter.ai/api/v1", "router-test-key",
+                    "openrouter/free", [{"role": "user", "content": "hi"}],
+                    0.7, 120, "OpenRouter",
+                )
+
     def test_missing_both_provider_keys_fails_clearly(self):
         main.GROQ_API_KEY = ""
         main.OPENROUTER_API_KEY = ""
