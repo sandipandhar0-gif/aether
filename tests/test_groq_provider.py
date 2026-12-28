@@ -21,12 +21,18 @@ class GroqProviderTests(unittest.TestCase):
     def setUp(self):
         self.groq_key = main.GROQ_API_KEY
         self.router_key = main.OPENROUTER_API_KEY
+        self.vision_model = main.OPENROUTER_VISION_MODEL
+        self.transcription_model = main.OPENROUTER_TRANSCRIPTION_MODEL
         main.GROQ_API_KEY = "groq-test-key"
         main.OPENROUTER_API_KEY = ""
+        main.OPENROUTER_VISION_MODEL = "vision-test-model"
+        main.OPENROUTER_TRANSCRIPTION_MODEL = "openai/whisper-large-v3"
 
     def tearDown(self):
         main.GROQ_API_KEY = self.groq_key
         main.OPENROUTER_API_KEY = self.router_key
+        main.OPENROUTER_VISION_MODEL = self.vision_model
+        main.OPENROUTER_TRANSCRIPTION_MODEL = self.transcription_model
 
     def test_messages_convert_legacy_history_roles(self):
         messages = main._openai_messages(
@@ -59,6 +65,33 @@ class GroqProviderTests(unittest.TestCase):
         self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
         self.assertEqual(call.call_args.args[-1], "OpenRouter")
 
+    def test_transient_network_failure_uses_openrouter(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[RuntimeError("Groq connection timed out"), "backup answer"]) as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        self.assertEqual(answer, "backup answer")
+        self.assertEqual(call.call_count, 2)
+
+    def test_stream_rate_limit_code_uses_openrouter_before_any_output(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[RuntimeError("Groq stream error: rate_limit_exceeded"), "backup answer"]) as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        self.assertEqual(answer, "backup answer")
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
+
+    def test_stream_error_after_partial_output_does_not_replay_on_openrouter(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        def partial_then_error(*args, **kwargs):
+            main._STREAM_OUTPUT_STARTED.set(True)
+            raise RuntimeError("Groq HTTP 429: rate limit")
+        with patch.object(main, "_provider_chat_completion", side_effect=partial_then_error) as call:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        call.assert_called_once()
+
     def test_auth_failure_does_not_trigger_fallback(self):
         main.OPENROUTER_API_KEY = "router-test-key"
         with patch.object(main, "_provider_chat_completion",
@@ -67,9 +100,27 @@ class GroqProviderTests(unittest.TestCase):
                 main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
         call.assert_called_once()
 
-    def test_missing_groq_key_fails_clearly(self):
+    def test_missing_groq_key_uses_openrouter_if_configured(self):
         main.GROQ_API_KEY = ""
-        with self.assertRaisesRegex(RuntimeError, "GROQ_API_KEY"):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        with patch.object(main, "_provider_chat_completion", return_value="backup answer") as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
+        self.assertEqual(answer, "backup answer")
+        self.assertEqual(call.call_args.args[0], "https://openrouter.ai/api/v1")
+
+    def test_image_understanding_uses_vision_capable_openrouter_model_on_groq_limit(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        image = {"role": "user", "parts": [{"image_url": "data:image/png;base64,AAAA"}]}
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[RuntimeError("Groq HTTP 429: rate limit"), "image understood"]) as call:
+            answer = main.aether_generate([image])
+        self.assertEqual(answer, "image understood")
+        self.assertEqual(call.call_args.args[2], "vision-test-model")
+
+    def test_missing_both_provider_keys_fails_clearly(self):
+        main.GROQ_API_KEY = ""
+        main.OPENROUTER_API_KEY = ""
+        with self.assertRaisesRegex(RuntimeError, "both missing"):
             main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
 
     def test_memory_extraction_uses_groq_generator(self):
@@ -100,6 +151,23 @@ class GroqProviderTests(unittest.TestCase):
         self.assertIn(b"whisper-large-v3-turbo", captured["body"])
         self.assertIn(b"recording.webm", captured["body"])
         self.assertIn("Bearer groq-test-key", captured["headers"].get("Authorization", ""))
+
+    def test_voice_transcription_fails_over_to_openrouter_whisper_on_groq_429(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        captured = []
+        import io
+        import urllib.error
+        def fake_urlopen(request, timeout=None):
+            captured.append(request)
+            if len(captured) == 1:
+                raise urllib.error.HTTPError(request.full_url,429,"rate limit",{},io.BytesIO(b'{"error":{"message":"quota exhausted"}}'))
+            return FakeResp({"text": "backup transcript"})
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            transcript = main.groq_transcribe(b"fake-audio", "audio/webm")
+        self.assertEqual(transcript, "backup transcript")
+        self.assertEqual(captured[1].full_url, "https://openrouter.ai/api/v1/audio/transcriptions")
+        self.assertIn(b"openai/whisper-large-v3", captured[1].data)
+        self.assertIn("Bearer router-test-key", dict(captured[1].header_items()).get("Authorization", ""))
 
 
 class AIErrorCodeTests(unittest.TestCase):

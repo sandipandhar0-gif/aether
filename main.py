@@ -29,6 +29,8 @@ CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip()
+OPENROUTER_VISION_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "qwen/qwen2.5-vl-72b-instruct:free").strip()
+OPENROUTER_TRANSCRIPTION_MODEL = os.getenv("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3").strip()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Schema setup and the one-time migration run at startup instead of import
@@ -357,7 +359,9 @@ def readyz():
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": "groq" if GROQ_API_KEY else "unconfigured", "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
+    chat_engine = ("groq+openrouter-fallback" if GROQ_API_KEY and OPENROUTER_API_KEY
+                   else "groq" if GROQ_API_KEY else "openrouter" if OPENROUTER_API_KEY else "unconfigured")
+    return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": chat_engine, "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
 
 
 _IMAGE_DAILY_PER_PROFILE_LIMIT = 5
@@ -829,6 +833,7 @@ def _openai_messages(contents, system_instruction=None):
 
 # Set only while /api/chat/stream is running; receives each new piece of the reply.
 _STREAM_SINK=contextvars.ContextVar("aether_stream_sink",default=None)
+_STREAM_OUTPUT_STARTED=contextvars.ContextVar("aether_stream_output_started",default=False)
 
 def _emit_stream_status(status):
     sink = _STREAM_SINK.get()
@@ -844,11 +849,21 @@ def _read_stream(response, sink):
         data=line[5:].strip()
         if data=="[DONE]": break
         event=json.loads(data)
-        if event.get("error"): raise RuntimeError("connection error during reply stream")
+        if event.get("error"):
+            err=event.get("error") or {}
+            code=err.get("code") or err.get("status") or "unknown"
+            raise RuntimeError(f"stream error HTTP {code}: {str(err.get('message') or err)[:220]}")
         choices=event.get("choices") or []
         piece=((choices[0].get("delta") or {}).get("content")) if choices else None
+        finish=(choices[0].get("finish_reason")) if choices else None
+        if finish=="error":
+            err=(choices[0].get("error") or {}) if choices else {}
+            code=err.get("code") or "unknown"
+            raise RuntimeError(f"stream error HTTP {code}: {str(err.get('message') or err)[:220]}")
         if piece:
-            parts.append(piece); sink(piece)
+            parts.append(piece)
+            _STREAM_OUTPUT_STARTED.set(True)
+            sink(piece)
     return {"choices":[{"message":{"content":"".join(parts)}}]}
 
 def _provider_chat_completion(base_url, api_key, model, messages, temperature, max_output_tokens, provider):
@@ -885,11 +900,57 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
     return answer.strip()
 
 
+def _is_retryable_groq_error(exc):
+    """Fail over only for exhausted capacity or transient service/network errors."""
+    message=str(exc).lower()
+    return (
+        any(f"http {code}" in message for code in (408, 409, 425, 429, 500, 502, 503, 504))
+        or any(marker in message for marker in (
+            "timed out", "timeout", "connection reset", "connection refused",
+            "connection aborted", "urlopen error", "temporary failure", "temporary outage",
+            "temporarily unavailable", "service unavailable", "rate_limit_exceeded", "rate limit",
+            "quota exceeded", "resource exhausted", "provider overloaded", "overloaded",
+            "remote end closed", "name or service not known", "network is unreachable",
+            "nodename nor servname"
+        ))
+    )
+
+
+def _groq_or_openrouter_chat(model, messages, temperature, max_output_tokens, has_images=False):
+    """Use Groq first, then OpenRouter for retryable failures without duplicating streamed text."""
+    stream_token=_STREAM_OUTPUT_STARTED.set(False)
+    try:
+        if GROQ_API_KEY:
+            try:
+                return _provider_chat_completion(
+                    "https://api.groq.com/openai/v1", GROQ_API_KEY, model,
+                    messages, temperature, max_output_tokens, "Groq"
+                )
+            except Exception as groq_exc:
+                if not OPENROUTER_API_KEY or not _is_retryable_groq_error(groq_exc):
+                    raise
+                if _STREAM_OUTPUT_STARTED.get():
+                    # Once Groq has emitted text, replaying the request would duplicate output.
+                    raise
+                logger.warning("Groq unavailable; switching this request to OpenRouter: %s",str(groq_exc)[:180])
+        elif not OPENROUTER_API_KEY:
+            raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
+        else:
+            logger.warning("GROQ_API_KEY is not configured; using OpenRouter for this request.")
+        backup_model=OPENROUTER_VISION_MODEL if has_images else OPENROUTER_MODEL
+        return _provider_chat_completion(
+            "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
+            messages, temperature, max_output_tokens, "OpenRouter"
+        )
+    finally:
+        _STREAM_OUTPUT_STARTED.reset(stream_token)
+
+
 def aether_generate(contents, system_instruction=None, temperature=0.7, max_output_tokens=1200,
                     web_search=False, with_sources=False, search_query=None):
     """Generate with Groq first; use OpenRouter only for transient Groq outages/limits."""
-    if not GROQ_API_KEY:
-        raise RuntimeError("GROQ_API_KEY is missing")
+    if not GROQ_API_KEY and not OPENROUTER_API_KEY:
+        raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
     sources=[]
     search_note=""
     if web_search:
@@ -913,34 +974,17 @@ def aether_generate(contents, system_instruction=None, temperature=0.7, max_outp
                    for item in (contents or []) for part in (item.get("parts") or []))
     messages=_openai_messages(contents,system_instruction)
     model=GROQ_VISION_MODEL if has_images else GROQ_MODEL
-    try:
-        answer=_provider_chat_completion("https://api.groq.com/openai/v1",GROQ_API_KEY,model,
-                                         messages,temperature,max_output_tokens,"Groq")
-    except Exception as groq_exc:
-        message=str(groq_exc).lower()
-        transient=any(code in message for code in ("http 429","http 500","http 502","http 503","http 504",
-                                                    "timed out","timeout","connection","temporarily unavailable"))
-        if not (transient and OPENROUTER_API_KEY and not has_images):
-            raise
-        logger.warning("Groq temporarily unavailable; trying OpenRouter fallback: %s",str(groq_exc)[:180])
-        try:
-            answer=_provider_chat_completion("https://openrouter.ai/api/v1",OPENROUTER_API_KEY,OPENROUTER_MODEL,
-                                             messages,temperature,max_output_tokens,"OpenRouter")
-        except Exception as fallback_exc:
-            raise RuntimeError("Groq failed ("+str(groq_exc)[:180]+"); OpenRouter fallback failed ("+
-                               str(fallback_exc)[:180]+")") from fallback_exc
+    answer=_groq_or_openrouter_chat(model,messages,temperature,max_output_tokens,has_images=has_images)
     answer+=search_note
     return (answer,sources) if with_sources else answer
 
 
-def groq_transcribe(audio, mime_type):
-    if not GROQ_API_KEY:
-        raise RuntimeError("GROQ_API_KEY is missing")
-    boundary="----AetherGroq"+uuid.uuid4().hex
+def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
+    boundary="----AetherAudio"+uuid.uuid4().hex
     filename={"audio/webm":"recording.webm","audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
               "audio/wav":"recording.wav","audio/mpeg":"recording.mp3","audio/aac":"recording.aac",
               "audio/flac":"recording.flac"}.get(mime_type,"recording.bin")
-    fields=[("model","whisper-large-v3-turbo"),("response_format","json")]
+    fields=[("model",model),("response_format","json")]
     chunks=[]
     for name,value in fields:
         chunks.extend([f"--{boundary}\r\n".encode(),
@@ -950,20 +994,47 @@ def groq_transcribe(audio, mime_type):
                    f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
                    f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
                    f"--{boundary}--\r\n".encode()])
-    req=urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions",
-                               data=b"".join(chunks),
-                               headers={"Authorization":"Bearer "+GROQ_API_KEY,
-                                        "Content-Type":"multipart/form-data; boundary="+boundary,
-                                        "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"},
-                               method="POST")
+    base="https://api.groq.com/openai/v1" if provider=="Groq" else "https://openrouter.ai/api/v1"
+    headers={"Authorization":"Bearer "+api_key,
+             "Content-Type":"multipart/form-data; boundary="+boundary,
+             "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"}
+    if provider=="OpenRouter":
+        headers["HTTP-Referer"]="https://aether-web-st0b.onrender.com"
+        headers["X-Title"]="AETHER"
+    req=urllib.request.Request(base+"/audio/transcriptions",data=b"".join(chunks),
+                               headers=headers,method="POST")
     try:
         with urllib.request.urlopen(req,timeout=60) as response:
             result=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body=exc.read().decode("utf-8",errors="replace")
-        raise RuntimeError(f"Groq transcription HTTP {exc.code}: {body[:250]}") from exc
-    return str(result.get("text") or "")
+        try:
+            detail=(json.loads(body).get("error") or {}).get("message") or body
+        except Exception:
+            detail=body
+        raise RuntimeError(f"{provider} transcription HTTP {exc.code}: {str(detail)[:250]}") from exc
+    transcript=str(result.get("text") or "").strip()
+    if not transcript:
+        raise RuntimeError(provider+" transcription returned an empty response")
+    return transcript
 
+
+def groq_transcribe(audio, mime_type):
+    """Transcribe with Groq first and OpenRouter Whisper when Groq is rate-limited or unavailable."""
+    if GROQ_API_KEY:
+        try:
+            return _transcribe_with_provider(audio,mime_type,"Groq",GROQ_API_KEY,"whisper-large-v3-turbo")
+        except Exception as groq_exc:
+            if not OPENROUTER_API_KEY or not _is_retryable_groq_error(groq_exc):
+                raise
+            logger.warning("Groq transcription unavailable; switching to OpenRouter: %s",str(groq_exc)[:180])
+    elif not OPENROUTER_API_KEY:
+        raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
+    else:
+        logger.warning("GROQ_API_KEY is not configured; using OpenRouter for voice transcription.")
+    return _transcribe_with_provider(
+        audio,mime_type,"OpenRouter",OPENROUTER_API_KEY,OPENROUTER_TRANSCRIPTION_MODEL
+    )
 
 def _aether_personality_prompt(settings=None):
     settings = settings or _default_personality_settings()
@@ -1094,19 +1165,7 @@ def _route_web_search(contents, user_text):
     token = _STREAM_SINK.set(None)
     try:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
-        try:
-            raw = _provider_chat_completion(
-                "https://api.groq.com/openai/v1", GROQ_API_KEY, GROQ_MODEL,
-                messages, 0.0, 120, "Groq"
-            )
-        except Exception as groq_exc:
-            if not OPENROUTER_API_KEY:
-                raise
-            logger.warning("Groq search router unavailable; trying OpenRouter: %s", str(groq_exc)[:160])
-            raw = _provider_chat_completion(
-                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, OPENROUTER_MODEL,
-                messages, 0.0, 120, "OpenRouter"
-            )
+        raw = _groq_or_openrouter_chat(GROQ_MODEL,messages,0.0,120)
         match = re.search(r"\{.*?\}", raw, re.S)
         decision = json.loads(match.group(0)) if match else {}
         if str(decision.get("decision", "")).strip().upper() == "SEARCH":
@@ -1269,6 +1328,8 @@ def _ai_error_code(exc):
     Raw provider text stays server-side (logs only) — chat history and future
     prompts never see it, but the user finally sees WHY on screen."""
     text=str(exc).lower()
+    if "openrouter" in text:
+        return "ai-unavailable"
     if "429" in text or "quota" in text or "rate limit" in text or "exhausted" in text:
         return "groq-quota"
     if "401" in text or "402" in text or "403" in text or "api key" in text or "api_key" in text or "permission" in text or "key not valid" in text:
