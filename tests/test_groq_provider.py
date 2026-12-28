@@ -24,8 +24,12 @@ class GroqProviderTests(unittest.TestCase):
         self.router_model = main.OPENROUTER_MODEL
         self.vision_model = main.OPENROUTER_VISION_MODEL
         self.transcription_model = main.OPENROUTER_TRANSCRIPTION_MODEL
+        self.gnani_key = main.GNANI_API_KEY
+        self.gnani_model = main.GNANI_MODEL
+        self.gnani_stt_model = main.GNANI_STT_MODEL
         main.GROQ_API_KEY = "groq-test-key"
         main.OPENROUTER_API_KEY = ""
+        main.GNANI_API_KEY = ""
         main.OPENROUTER_MODEL = "openrouter/free"
         main.OPENROUTER_VISION_MODEL = "vision-test-model"
         main.OPENROUTER_TRANSCRIPTION_MODEL = "openai/whisper-large-v3"
@@ -36,6 +40,9 @@ class GroqProviderTests(unittest.TestCase):
         main.OPENROUTER_MODEL = self.router_model
         main.OPENROUTER_VISION_MODEL = self.vision_model
         main.OPENROUTER_TRANSCRIPTION_MODEL = self.transcription_model
+        main.GNANI_API_KEY = self.gnani_key
+        main.GNANI_MODEL = self.gnani_model
+        main.GNANI_STT_MODEL = self.gnani_stt_model
 
     def test_messages_convert_legacy_history_roles(self):
         messages = main._openai_messages(
@@ -148,10 +155,72 @@ class GroqProviderTests(unittest.TestCase):
                     0.7, 120, "OpenRouter",
                 )
 
+    def test_gnani_is_final_chat_fallback_after_groq_and_openrouter_quotas(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        main.GNANI_API_KEY = "gnani-test-key"
+        with patch.object(main, "_provider_chat_completion",
+                          side_effect=[
+                              RuntimeError("Groq HTTP 429: quota exhausted"),
+                              RuntimeError("OpenRouter HTTP 429: quota exhausted"),
+                              "Gnani answer",
+                          ]) as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "বাংলায় বলো"}]}])
+        self.assertEqual(answer, "Gnani answer")
+        self.assertEqual(call.call_count, 3)
+        self.assertEqual(call.call_args.args[0], "https://api.vachana.ai/v1")
+        self.assertEqual(call.call_args.args[2], "evon-v3.5")
+        self.assertEqual(call.call_args.args[-1], "Gnani")
+
+    def test_gnani_works_when_it_is_the_only_configured_text_provider(self):
+        main.GROQ_API_KEY = ""
+        main.OPENROUTER_API_KEY = ""
+        main.GNANI_API_KEY = "gnani-test-key"
+        with patch.object(main, "_provider_chat_completion", return_value="hello from Gnani") as call:
+            answer = main.aether_generate([{"role": "user", "parts": [{"text": "hello"}]}])
+        self.assertEqual(answer, "hello from Gnani")
+        self.assertEqual(call.call_args.args[0], "https://api.vachana.ai/v1")
+
+    def test_gnani_is_not_used_for_image_understanding(self):
+        main.GROQ_API_KEY = ""
+        main.OPENROUTER_API_KEY = ""
+        main.GNANI_API_KEY = "gnani-test-key"
+        with self.assertRaisesRegex(RuntimeError, "text only"):
+            main._groq_or_openrouter_chat(
+                "vision-model",
+                [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}],
+                0.7, 100, has_images=True,
+            )
+
+    def test_gnani_prisma_is_final_voice_transcription_fallback(self):
+        main.OPENROUTER_API_KEY = "router-test-key"
+        main.GNANI_API_KEY = "gnani-test-key"
+        captured = []
+        import io
+        import urllib.error
+        def fake_urlopen(request, timeout=None):
+            captured.append(request)
+            if len(captured) < 3:
+                provider = "Groq" if len(captured) == 1 else "OpenRouter"
+                raise urllib.error.HTTPError(
+                    request.full_url, 429, "rate limit", {},
+                    io.BytesIO(json.dumps({"error": {"message": "quota exhausted"}}).encode())
+                )
+            return FakeResp({"success": True, "transcript": "আমি ভালো আছি"})
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            transcript = main.groq_transcribe(b"fake-audio", "audio/webm")
+        self.assertEqual(transcript, "আমি ভালো আছি")
+        self.assertEqual(captured[2].full_url, "https://api.vachana.ai/stt/v3")
+        headers = dict(captured[2].header_items())
+        self.assertEqual(headers.get("X-api-key-id"), "gnani-test-key")
+        self.assertIn(b"audio_file", captured[2].data)
+        self.assertIn(b"prisma-v3.0", captured[2].data)
+        self.assertIn(b"indic-auto", captured[2].data)
+
     def test_missing_both_provider_keys_fails_clearly(self):
         main.GROQ_API_KEY = ""
         main.OPENROUTER_API_KEY = ""
-        with self.assertRaisesRegex(RuntimeError, "both missing"):
+        main.GNANI_API_KEY = ""
+        with self.assertRaisesRegex(RuntimeError, "all missing"):
             main.aether_generate([{"role": "user", "parts": [{"text": "hi"}]}])
 
     def test_memory_extraction_uses_groq_generator(self):
