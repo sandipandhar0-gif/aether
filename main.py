@@ -1028,7 +1028,7 @@ def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
                        value.encode(),b"\r\n"])
     chunks.extend([f"--{boundary}\r\n".encode(),
                    f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
-                   f"Content-Type: {normalized_mime}\r\n\r\n".encode(),audio,b"\r\n",
+                   f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
                    f"--{boundary}--\r\n".encode()])
     base="https://api.groq.com/openai/v1" if provider=="Groq" else "https://openrouter.ai/api/v1"
     headers={"Authorization":"Bearer "+api_key,
@@ -1086,7 +1086,7 @@ def _gnani_transcribe(audio, mime_type):
                        value.encode(),b"\r\n"])
     chunks.extend([f"--{boundary}\r\n".encode(),
                    f'Content-Disposition: form-data; name="audio_file"; filename="{filename}"\r\n'.encode(),
-                   f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
+                   f"Content-Type: {normalized_mime}\r\n\r\n".encode(),audio,b"\r\n",
                    f"--{boundary}--\r\n".encode()])
     req=urllib.request.Request(
         "https://api.vachana.ai/stt/v3",data=b"".join(chunks),
