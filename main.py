@@ -22,6 +22,7 @@ load_dotenv(BASE_DIR / ".env", override=True)
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+GNANI_API_KEY = os.getenv("GNANI_API_KEY", "").strip()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 CLOUDFLARE_ACCOUNT_ID = (os.getenv("CLOUDFLARE_ACCOUNT_ID") or os.getenv("CF_ACCOUNT_ID", "")).strip()
 CLOUDFLARE_API_TOKEN = (os.getenv("CLOUDFLARE_API_TOKEN") or os.getenv("CF_API_TOKEN", "")).strip()
@@ -31,6 +32,8 @@ GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip()
 OPENROUTER_VISION_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free").strip()
 OPENROUTER_TRANSCRIPTION_MODEL = os.getenv("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3").strip()
+GNANI_MODEL = os.getenv("GNANI_MODEL", "evon-v3.5").strip()
+GNANI_STT_MODEL = os.getenv("GNANI_STT_MODEL", "prisma-v3.0").strip()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Schema setup and the one-time migration run at startup instead of import
@@ -40,6 +43,7 @@ async def lifespan(_app: FastAPI):
     _prune_expired_sessions()
     logger.info("Chat AI backend: %s", "Groq configured" if GROQ_API_KEY else "GROQ_API_KEY missing")
     logger.info("AI fallback backend: %s", "OpenRouter configured" if OPENROUTER_API_KEY else "not configured")
+    logger.info("Final AI fallback backend: %s", "Gnani configured" if GNANI_API_KEY else "not configured")
     logger.info("Web search backend: %s", "Tavily configured" if TAVILY_API_KEY else "not configured")
     if TAVILY_API_KEY:
         # Non-blocking probe: Render logs then prove the key actually works
@@ -359,8 +363,8 @@ def readyz():
             c.execute("SELECT 1")
     except Exception:
         raise HTTPException(status_code=503, detail="database unavailable")
-    chat_engine = ("groq+openrouter-fallback" if GROQ_API_KEY and OPENROUTER_API_KEY
-                   else "groq" if GROQ_API_KEY else "openrouter" if OPENROUTER_API_KEY else "unconfigured")
+    configured = [name for name, key in (("groq", GROQ_API_KEY), ("openrouter", OPENROUTER_API_KEY), ("gnani", GNANI_API_KEY)) if key]
+    chat_engine = "+".join(configured) + ("-fallback" if len(configured) > 1 else "") if configured else "unconfigured"
     return {"status": "ok", "web_search_engine": "tavily" if TAVILY_API_KEY else "disabled", "chat_engine": chat_engine, "image_generation": "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else "disabled"}
 
 
@@ -869,8 +873,14 @@ def _read_stream(response, sink):
 def _provider_chat_completion(base_url, api_key, model, messages, temperature, max_output_tokens, provider):
     if not api_key:
         raise RuntimeError(provider+" API key is missing")
-    payload={"model":model,"messages":messages,"temperature":max(0.01,min(float(temperature),2.0)),
-             "max_completion_tokens":int(max_output_tokens)}
+    payload={"model":model,"messages":messages,"temperature":max(0.01,min(float(temperature),2.0))}
+    if provider=="Gnani":
+        # Evon accepts OpenAI-compatible Chat Completions. Keep thinking off
+        # for responsive chat and reserve the output budget for the actual answer.
+        payload["max_tokens"]=int(max_output_tokens)
+        payload["reasoning_effort"]="none"
+    else:
+        payload["max_completion_tokens"]=int(max_output_tokens)
     headers={"Content-Type":"application/json","Authorization":"Bearer "+api_key,
              "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"}
     if provider=="OpenRouter":
@@ -890,8 +900,6 @@ def _provider_chat_completion(base_url, api_key, model, messages, temperature, m
         except Exception:
             detail=body
         raise RuntimeError(f"{provider} HTTP {exc.code}: {str(detail)[:300]}") from exc
-    # OpenRouter may return HTTP 200 with an error envelope or an empty
-    # completion when a reasoning model consumes the output budget internally.
     choices=result.get("choices") or []
     api_error=result.get("error") or (choices[0].get("error") if choices else None)
     if api_error:
@@ -917,50 +925,59 @@ def _is_retryable_groq_error(exc):
             "connection aborted", "urlopen error", "temporary failure", "temporary outage",
             "temporarily unavailable", "service unavailable", "rate_limit_exceeded", "rate limit",
             "quota exceeded", "resource exhausted", "provider overloaded", "overloaded",
-            "remote end closed", "name or service not known", "network is unreachable",
-            "nodename nor servname"
+            "returned an empty response", "remote end closed", "name or service not known",
+            "network is unreachable", "nodename nor servname"
         ))
     )
 
 
 def _groq_or_openrouter_chat(model, messages, temperature, max_output_tokens, has_images=False):
-    """Use Groq first, then OpenRouter for retryable failures without duplicating streamed text."""
+    """Try Groq, OpenRouter, then Gnani for text; Gnani Evon is text-only."""
     stream_token=_STREAM_OUTPUT_STARTED.set(False)
     try:
+        providers=[]
         if GROQ_API_KEY:
+            providers.append(("Groq","https://api.groq.com/openai/v1",GROQ_API_KEY,model))
+        if OPENROUTER_API_KEY:
+            backup_model=OPENROUTER_VISION_MODEL if has_images else OPENROUTER_MODEL
+            providers.append(("OpenRouter","https://openrouter.ai/api/v1",OPENROUTER_API_KEY,backup_model))
+        # Evon currently accepts text input only, so never send image payloads to it.
+        if GNANI_API_KEY and not has_images:
+            providers.append(("Gnani","https://api.vachana.ai/v1",GNANI_API_KEY,GNANI_MODEL))
+        if not providers:
+            if has_images and GNANI_API_KEY:
+                raise RuntimeError("Image understanding requires a vision-capable provider; Gnani Evon currently supports text only.")
+            raise RuntimeError("GROQ_API_KEY, OPENROUTER_API_KEY, and GNANI_API_KEY are all missing")
+        last_exc=None
+        for index,(provider,base_url,api_key,provider_model) in enumerate(providers):
             try:
                 return _provider_chat_completion(
-                    "https://api.groq.com/openai/v1", GROQ_API_KEY, model,
-                    messages, temperature, max_output_tokens, "Groq"
+                    base_url,api_key,provider_model,messages,temperature,max_output_tokens,provider
                 )
-            except Exception as groq_exc:
-                if not OPENROUTER_API_KEY or not _is_retryable_groq_error(groq_exc):
+            except Exception as exc:
+                if _STREAM_OUTPUT_STARTED.get() or not _is_retryable_groq_error(exc):
                     raise
-                if _STREAM_OUTPUT_STARTED.get():
-                    # Once Groq has emitted text, replaying the request would duplicate output.
-                    raise
-                logger.warning("Groq unavailable; switching this request to OpenRouter: %s",str(groq_exc)[:180])
-        elif not OPENROUTER_API_KEY:
-            raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
-        else:
-            logger.warning("GROQ_API_KEY is not configured; using OpenRouter for this request.")
-        backup_model=OPENROUTER_VISION_MODEL if has_images else OPENROUTER_MODEL
-        try:
-            return _provider_chat_completion(
-                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
-                messages, temperature, max_output_tokens, "OpenRouter"
-            )
-        except RuntimeError as backup_exc:
-            # Retry a blank free-model completion once with a larger token
-            # budget. The model remains on the configured free endpoint.
-            if "returned an empty response" not in str(backup_exc).lower():
-                raise
-            retry_tokens=min(max(int(max_output_tokens)*3, 400), 2400)
-            logger.warning("OpenRouter returned an empty completion; retrying once with %s output tokens.", retry_tokens)
-            return _provider_chat_completion(
-                "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, backup_model,
-                messages, temperature, retry_tokens, "OpenRouter"
-            )
+                # Retry a blank OpenRouter free-model completion once before
+                # moving to the next provider.
+                if provider=="OpenRouter" and "returned an empty response" in str(exc).lower():
+                    retry_tokens=min(max(int(max_output_tokens)*3,400),2400)
+                    logger.warning("OpenRouter returned an empty completion; retrying once with %s output tokens.",retry_tokens)
+                    try:
+                        return _provider_chat_completion(
+                            base_url,api_key,provider_model,messages,temperature,retry_tokens,provider
+                        )
+                    except Exception as retry_exc:
+                        if _STREAM_OUTPUT_STARTED.get() or not _is_retryable_groq_error(retry_exc):
+                            raise
+                        exc=retry_exc
+                last_exc=exc
+                if index < len(providers)-1:
+                    next_provider=providers[index+1][0]
+                    logger.warning("%s unavailable; switching this request to %s: %s",
+                                   provider,next_provider,str(exc)[:160])
+        if last_exc:
+            raise last_exc
+        raise RuntimeError("No AI provider is configured")
     finally:
         _STREAM_OUTPUT_STARTED.reset(stream_token)
 
@@ -1038,22 +1055,72 @@ def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
     return transcript
 
 
-def groq_transcribe(audio, mime_type):
-    """Transcribe with Groq first and OpenRouter Whisper when Groq is rate-limited or unavailable."""
-    if GROQ_API_KEY:
-        try:
-            return _transcribe_with_provider(audio,mime_type,"Groq",GROQ_API_KEY,"whisper-large-v3-turbo")
-        except Exception as groq_exc:
-            if not OPENROUTER_API_KEY or not _is_retryable_groq_error(groq_exc):
-                raise
-            logger.warning("Groq transcription unavailable; switching to OpenRouter: %s",str(groq_exc)[:180])
-    elif not OPENROUTER_API_KEY:
-        raise RuntimeError("GROQ_API_KEY and OPENROUTER_API_KEY are both missing")
-    else:
-        logger.warning("GROQ_API_KEY is not configured; using OpenRouter for voice transcription.")
-    return _transcribe_with_provider(
-        audio,mime_type,"OpenRouter",OPENROUTER_API_KEY,OPENROUTER_TRANSCRIPTION_MODEL
+def _gnani_transcribe(audio, mime_type):
+    """Use Gnani Prisma v3 for short multilingual clips (maximum 30 seconds)."""
+    boundary="----AetherGnaniAudio"+uuid.uuid4().hex
+    filename={"audio/webm":"recording.webm","audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
+              "audio/wav":"recording.wav","audio/mpeg":"recording.mp3","audio/aac":"recording.aac",
+              "audio/flac":"recording.flac"}.get(mime_type,"recording.bin")
+    fields=[("model",GNANI_STT_MODEL),("language_code","indic-auto"),("format","verbatim")]
+    chunks=[]
+    for name,value in fields:
+        chunks.extend([f"--{boundary}\r\n".encode(),
+                       f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
+                       value.encode(),b"\r\n"])
+    chunks.extend([f"--{boundary}\r\n".encode(),
+                   f'Content-Disposition: form-data; name="audio_file"; filename="{filename}"\r\n'.encode(),
+                   f"Content-Type: {mime_type}\r\n\r\n".encode(),audio,b"\r\n",
+                   f"--{boundary}--\r\n".encode()])
+    req=urllib.request.Request(
+        "https://api.vachana.ai/stt/v3",data=b"".join(chunks),
+        headers={"X-API-Key-ID":GNANI_API_KEY,
+                 "Content-Type":"multipart/form-data; boundary="+boundary,
+                 "User-Agent":"AETHER/0.8.2 (+https://aether-web-st0b.onrender.com)"},
+        method="POST",
     )
+    try:
+        with urllib.request.urlopen(req,timeout=60) as response:
+            result=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body=exc.read().decode("utf-8",errors="replace")
+        try:
+            detail=(json.loads(body).get("error") or {}).get("message") or body
+        except Exception:
+            detail=body
+        raise RuntimeError(f"Gnani transcription HTTP {exc.code}: {str(detail)[:250]}") from exc
+    if result.get("success") is False:
+        error=result.get("error") or {}
+        raise RuntimeError(f"Gnani transcription error: {str(error.get('message') or error)[:250]}")
+    transcript=str(result.get("transcript") or "").strip()
+    if not transcript:
+        raise RuntimeError("Gnani transcription returned an empty response")
+    return transcript
+
+
+def groq_transcribe(audio, mime_type):
+    """Try Groq Whisper, OpenRouter Whisper, then Gnani Prisma for short audio."""
+    providers=[]
+    if GROQ_API_KEY:
+        providers.append(("Groq",lambda:_transcribe_with_provider(audio,mime_type,"Groq",GROQ_API_KEY,"whisper-large-v3-turbo")))
+    if OPENROUTER_API_KEY:
+        providers.append(("OpenRouter",lambda:_transcribe_with_provider(audio,mime_type,"OpenRouter",OPENROUTER_API_KEY,OPENROUTER_TRANSCRIPTION_MODEL)))
+    if GNANI_API_KEY:
+        providers.append(("Gnani",lambda:_gnani_transcribe(audio,mime_type)))
+    if not providers:
+        raise RuntimeError("GROQ_API_KEY, OPENROUTER_API_KEY, and GNANI_API_KEY are all missing")
+    last_exc=None
+    for index,(provider,transcribe) in enumerate(providers):
+        try:
+            return transcribe()
+        except Exception as exc:
+            if not _is_retryable_groq_error(exc):
+                raise
+            last_exc=exc
+            if index < len(providers)-1:
+                logger.warning("%s transcription unavailable; switching to %s: %s",
+                               provider,providers[index+1][0],str(exc)[:160])
+    raise last_exc or RuntimeError("No speech transcription provider is configured")
+
 
 def _aether_personality_prompt(settings=None):
     settings = settings or _default_personality_settings()
