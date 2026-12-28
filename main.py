@@ -908,8 +908,10 @@ def _is_retryable_groq_error(exc):
         or any(marker in message for marker in (
             "timed out", "timeout", "connection reset", "connection refused",
             "connection aborted", "urlopen error", "temporary failure", "temporary outage",
-            "temporarily unavailable", "service unavailable", "remote end closed", "name or service not known",
-            "network is unreachable", "nodename nor servname"
+            "temporarily unavailable", "service unavailable", "rate_limit_exceeded", "rate limit",
+            "quota exceeded", "resource exhausted", "provider overloaded", "overloaded",
+            "remote end closed", "name or service not known", "network is unreachable",
+            "nodename nor servname"
         ))
     )
 
