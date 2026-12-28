@@ -907,8 +907,8 @@ def _is_retryable_groq_error(exc):
         any(f"http {code}" in message for code in (408, 409, 425, 429, 500, 502, 503, 504))
         or any(marker in message for marker in (
             "timed out", "timeout", "connection reset", "connection refused",
-            "connection aborted", "urlopen error", "temporary failure",
-            "temporarily unavailable", "remote end closed", "name or service not known",
+            "connection aborted", "urlopen error", "temporary failure", "temporary outage",
+            "temporarily unavailable", "service unavailable", "remote end closed", "name or service not known",
             "network is unreachable", "nodename nor servname"
         ))
     )
