@@ -1,0 +1,2 @@
+# Optional Phase 3 training/inference dependency; not installed in production.
+torch>=2.2,<3.0
