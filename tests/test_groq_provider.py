@@ -215,10 +215,13 @@ class AIErrorCodeTests(unittest.TestCase):
 class ConversationStyleTests(unittest.TestCase):
     def test_personality_prompt_defines_professional_language_and_banglish(self):
         prompt = main._aether_personality_prompt()
-        self.assertIn("professional AI assistant", prompt)
+        self.assertIn("multilingual conversation across the languages", prompt)
+        self.assertIn("same clarity, accuracy, nuance, and conversational quality", prompt)
+        self.assertIn("correct grammar, idiomatic phrasing, natural word choice", prompt)
         self.assertIn("Bengali vocabulary and Bengali grammar using Latin letters", prompt)
-        self.assertIn("Do NOT turn Banglish into Hindi or Hinglish", prompt)
-        self.assertIn("explicitly requests a language or script", prompt)
+        self.assertIn("not Hindi/Hinglish", prompt)
+        self.assertIn("explicit language or script request overrides automatic detection", prompt)
+        self.assertIn("ask a brief clarification instead of guessing", prompt)
 
     def test_casual_statement_skips_extra_search_router_call(self):
         with patch.object(main, "_route_web_search",
