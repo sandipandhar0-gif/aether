@@ -1,20 +1,20 @@
 /* AETHER multilingual voice layer: uses the installed Android TTS engine, no extra API key. */
 (function () {
   const SCRIPT_LOCALES = [
-    [/[\\u0980-\\u09ff]/g, 'bn-IN'],
-    [/[\\u0900-\\u097f]/g, 'hi-IN'],
-    [/[\\u0b80-\\u0bff]/g, 'ta-IN'],
-    [/[\\u0c00-\\u0c7f]/g, 'te-IN'],
-    [/[\\u0c80-\\u0cff]/g, 'kn-IN'],
-    [/[\\u0d00-\\u0d7f]/g, 'ml-IN'],
-    [/[\\u0a80-\\u0aff]/g, 'gu-IN'],
-    [/[\\u0a00-\\u0a7f]/g, 'pa-IN'],
-    [/[\\u0b00-\\u0b7f]/g, 'or-IN'],
-    [/[\\u0600-\\u06ff]/g, 'ur-PK'],
-    [/[\\u3040-\\u30ff]/g, 'ja-JP'],
-    [/[\\u4e00-\\u9fff]/g, 'zh-CN'],
-    [/[\\uac00-\\ud7af]/g, 'ko-KR'],
-    [/[\\u0400-\\u04ff]/g, 'ru-RU']
+    [/[\u0980-\u09ff]/g, 'bn-IN'],
+    [/[\u0900-\u097f]/g, 'hi-IN'],
+    [/[\u0b80-\u0bff]/g, 'ta-IN'],
+    [/[\u0c00-\u0c7f]/g, 'te-IN'],
+    [/[\u0c80-\u0cff]/g, 'kn-IN'],
+    [/[\u0d00-\u0d7f]/g, 'ml-IN'],
+    [/[\u0a80-\u0aff]/g, 'gu-IN'],
+    [/[\u0a00-\u0a7f]/g, 'pa-IN'],
+    [/[\u0b00-\u0b7f]/g, 'or-IN'],
+    [/[\u0600-\u06ff]/g, 'ur-PK'],
+    [/[\u3040-\u30ff]/g, 'ja-JP'],
+    [/[\u4e00-\u9fff]/g, 'zh-CN'],
+    [/[\uac00-\ud7af]/g, 'ko-KR'],
+    [/[\u0400-\u04ff]/g, 'ru-RU']
   ];
   const BENGALI_LATIN = new Set('ami tumi tui apni amra tomra ora amar tomar amader tomader kemon acho achi achis achen bhalo valo khub keno ki kothay kokhon kivabe korbo korchi korchho korcho hocche hochhe hobe hoye geche jabo jachhi bolchi bolo shono dekho bhai bon baba ma didi dada'.split(' '));
   const HINDI_LATIN = new Set('main mujhe mera meri tum tumhe tera teri aap hum hamara kya kyu kyun kaise kaha kab hai hain ho hun nahi nahin haan acha accha theek thik kar raha rahi rahe karna karunga bata bolo suno dekho chalo yaar'.split(' '));
@@ -63,11 +63,11 @@
 
   function cleanSpeech(text) {
     return String(text || '')
-      .replace(/\\x60{3}[\\s\\S]*?\\x60{3}/g, ' code is on screen. ')
-      .replace(/https?:\\/\\/\\S+/g, ' link ')
+      .replace(/\x60{3}[\s\S]*?\x60{3}/g, ' code is on screen. ')
+      .replace(/https?:\/\/\S+/g, ' link ')
       .replace(/[*#_>|~]/g, ' ')
-      .replace(/[\\u{1F000}-\\u{1FFFF}\\u{2600}-\\u{27BF}\\u{FE0F}]/gu, '')
-      .replace(/\\s+/g, ' ')
+      .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+      .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 2200);
   }
