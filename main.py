@@ -1020,7 +1020,7 @@ def _transcribe_with_provider(audio, mime_type, provider, api_key, model):
     filename={"audio/webm":"recording.webm","audio/ogg":"recording.ogg","audio/mp4":"recording.mp4",
               "audio/wav":"recording.wav","audio/mpeg":"recording.mp3","audio/aac":"recording.aac",
               "audio/flac":"recording.flac"}.get(mime_type,"recording.bin")
-    fields=[("model",model),("response_format","json")]
+    fields=[("model",model),("response_format","json"),("prompt","Transcribe the speech exactly in the language or languages actually spoken. Do not translate it, do not guess a different language, and do not convert it into Tamil or any other language unless that language was spoken. Preserve the original words and natural writing system. For mixed-language speech, preserve the same mixture.")]
     chunks=[]
     for name,value in fields:
         chunks.extend([f"--{boundary}\r\n".encode(),
@@ -1138,6 +1138,47 @@ def groq_transcribe(audio, mime_type):
                                provider,providers[index+1][0],str(exc)[:160])
     raise last_exc or RuntimeError("No speech transcription provider is configured")
 
+
+def _language_reply_instruction(text):
+    """Build a deterministic language constraint from the latest user turn."""
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    explicit = re.search(r"\b(?:reply|respond|answer|speak)\s+(?:to me\s+)?in\s+(english|hindi|bengali|bangla|tamil|telugu|marathi|gujarati|punjabi|urdu|malayalam|kannada|odia)\b", value, re.I)
+    if explicit:
+        requested = explicit.group(1).lower()
+        names = {"bangla": "Bengali", "english": "English", "hindi": "Hindi", "bengali": "Bengali", "tamil": "Tamil", "telugu": "Telugu", "marathi": "Marathi", "gujarati": "Gujarati", "punjabi": "Punjabi", "urdu": "Urdu", "malayalam": "Malayalam", "kannada": "Kannada", "odia": "Odia"}
+        language = names.get(requested, requested.title())
+        return "\n\nLATEST-TURN LANGUAGE OVERRIDE: The user explicitly requested " + language + ". Reply only in " + language + ", using its normal script, unless the user explicitly asks for transliteration or a mixture."
+    script_patterns = [
+        ("Bengali", r"[\u0980-\u09FF]"), ("Hindi", r"[\u0900-\u097F]"),
+        ("Tamil", r"[\u0B80-\u0BFF]"), ("Telugu", r"[\u0C00-\u0C7F]"),
+        ("Kannada", r"[\u0C80-\u0CFF]"), ("Malayalam", r"[\u0D00-\u0D7F]"),
+        ("Gujarati", r"[\u0A80-\u0AFF]"), ("Punjabi", r"[\u0A00-\u0A7F]"),
+        ("Odia", r"[\u0B00-\u0B7F]"), ("Urdu", r"[\u0600-\u06FF]"),
+        ("Japanese", r"[\u3040-\u30FF]"), ("Chinese", r"[\u4E00-\u9FFF]"),
+        ("Korean", r"[\uAC00-\uD7AF]"), ("Russian", r"[\u0400-\u04FF]"),
+    ]
+    counts = [(name, len(re.findall(pattern, value))) for name, pattern in script_patterns]
+    counts.sort(key=lambda item: item[1], reverse=True)
+    if counts and counts[0][1] > 0:
+        language, amount = counts[0]
+        second = counts[1] if len(counts) > 1 else ("", 0)
+        if second[1] >= max(2, int(amount * 0.30)):
+            return ("\n\nLATEST-TURN LANGUAGE: The user's message genuinely mixes " + language + " and " + second[0] + ". Reply in the same natural mixture, keeping each language in its appropriate script. Do not switch to an unrelated language.")
+        return ("\n\nLATEST-TURN LANGUAGE OVERRIDE: The latest user message is written primarily in " + language + ". Reply in " + language + " using its normal script. Do not switch to Tamil or any other unrelated language. Keep only ordinary technical terms or names in English where natural.")
+    words = set(re.findall(r"[a-z]+", value.lower()))
+    bengali_words = {"ami", "tumi", "tui", "apni", "amra", "amar", "tomar", "amader", "kemon", "acho", "achho", "achi", "bhalo", "valo", "khub", "keno", "kothay", "kokhon", "kivabe", "korbo", "korchi", "hocche", "hobe", "geche", "jachhi", "bolchi", "shono", "dekho", "bujhte", "parchi", "eta", "ota", "naki"}
+    hindi_words = {"main", "mujhe", "mera", "meri", "tum", "tumhe", "tera", "teri", "aap", "hum", "hamara", "kya", "kyu", "kyun", "kaise", "kaha", "kab", "hai", "hain", "hoon", "nahi", "nahin", "haan", "accha", "acha", "theek", "kar", "karo", "karna", "raha", "rahi", "rahe", "batao", "bolo", "suno", "chalo", "yaar", "mein", "mujhko", "aapko", "kyunki"}
+    bengali = len(words & bengali_words)
+    hindi = len(words & hindi_words)
+    if bengali >= 2 and hindi >= 2 and abs(bengali - hindi) <= 1:
+        return "\n\nLATEST-TURN LANGUAGE: The user is naturally mixing Bengali and Hindi in Latin letters. Mirror that same mixture and keep the same Latin-script style."
+    if bengali >= 2 and bengali > hindi:
+        return "\n\nLATEST-TURN LANGUAGE OVERRIDE: This is Banglish (Bengali written in Latin letters), not English or Hindi. Reply in Bengali vocabulary and grammar, using Latin letters, and preserve any natural English code-switching."
+    if hindi >= 2 and hindi > bengali:
+        return "\n\nLATEST-TURN LANGUAGE OVERRIDE: This is Hinglish (Hindi written in Latin letters), not English or Bengali. Reply in Hindi vocabulary and grammar using Latin letters, and preserve any natural English code-switching."
+    return ""
 
 def _aether_personality_prompt(settings=None):
     settings = settings or _default_personality_settings()
@@ -1608,6 +1649,7 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     if image_parts and contents:
         contents[-1]["parts"].extend(image_parts)
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
+    system += _language_reply_instruction(user)
     web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Base current facts on that evidence, explain them in your usual voice, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False; error_code=None
@@ -1684,6 +1726,7 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
     system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
+    system += _language_reply_instruction(user)
     web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search:
         system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Base current facts on that evidence, explain them in your usual voice, be clear about uncertainty, and do not invent sources."

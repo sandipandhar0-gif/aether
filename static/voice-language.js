@@ -16,8 +16,8 @@
     [/[\uac00-\ud7af]/g, 'ko-KR'],
     [/[\u0400-\u04ff]/g, 'ru-RU']
   ];
-  const BENGALI_LATIN = new Set('ami tumi tui apni amra tomra ora amar tomar amader tomader kemon acho achi achis achen bhalo valo khub keno ki kothay kokhon kivabe korbo korchi korchho korcho hocche hochhe hobe hoye geche jabo jachhi bolchi bolo shono dekho bhai bon baba ma didi dada'.split(' '));
-  const HINDI_LATIN = new Set('main mujhe mera meri tum tumhe tera teri aap hum hamara kya kyu kyun kaise kaha kab hai hain ho hun nahi nahin haan acha accha theek thik kar raha rahi rahe karna karunga bata bolo suno dekho chalo yaar'.split(' '));
+  const BENGALI_LATIN = new Set('ami tumi tui apni amra tomra ora amar tomar amader tomader kemon acho achho achi achis achen bhalo valo khub keno ki kothay kokhon kivabe korbo korchi korchho korcho hocche hochhe hobe hoye geche jabo jachhi bolchi bolo shono dekho bhai bon baba ma didi dada eta ota kintu bujhte parchi'.split(' '));
+  const HINDI_LATIN = new Set('main mujhe mera meri tum tumhe tera teri aap hum hamara kya kyu kyun kaise kaha kab hai hain ho hun nahi nahin haan acha accha theek thik kar karo raha rahi rahe karna karunga batao bata bolo suno dekho chalo yaar mein mujheko aapko kyunki'.split(' '));
   let languageCache = null;
 
   function detectLanguage(text) {
