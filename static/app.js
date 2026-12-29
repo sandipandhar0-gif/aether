@@ -337,25 +337,29 @@ async function startRecorderVoice(){
         const source=voiceAudioContext.createMediaStreamSource(voiceStream);
         source.connect(analyser);
         const samples=new Uint8Array(analyser.fftSize);
-        let speechStarted=false,quietSince=0;
+        let speechStarted=false,quietSince=0,speechStartedAt=0;
+        // Android input levels vary substantially. Use a lower speech threshold
+        // with hysteresis so quiet voices are detected without triggering on tiny noise.
         voiceVadTimer=window.setInterval(()=>{
           if(voiceRecorder?.state!=='recording')return;
           analyser.getByteTimeDomainData(samples);
           let sum=0;
           for(let i=0;i<samples.length;i++){const value=(samples[i]-128)/128;sum+=value*value;}
           const rms=Math.sqrt(sum/samples.length);
-          if(rms>0.018){speechStarted=true;quietSince=0;}
-          else if(speechStarted){
+          if(rms>0.010){
+            if(!speechStarted){speechStarted=true;speechStartedAt=Date.now();}
+            quietSince=0;
+          }else if(speechStarted&&Date.now()-speechStartedAt>=350&&rms<0.008){
             if(!quietSince)quietSince=Date.now();
-            if(Date.now()-quietSince>=1100){
+            if(Date.now()-quietSince>=1450){
               setVoiceStatus('Speech finished · transcribing…');
               voiceRecorder.stop();
             }
-          }
+          }else if(rms>=0.008){quietSince=0;}
         },100);
       }
     }catch(error){console.warn('AETHER voice activity detection unavailable',error);}
-    voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Recording limit reached · transcribing…');voiceRecorder.stop();}},20000);
+    voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Recording limit reached · transcribing…');voiceRecorder.stop();}},45000);
   }catch(error){
     cleanupVoiceStream();
     const name=error?.name||'UnknownError';
