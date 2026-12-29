@@ -5,6 +5,14 @@ import main
 
 
 class IntelligentWebRouterTests(unittest.TestCase):
+    def setUp(self):
+        # The provider call is mocked, but the router still needs a configured key.
+        # CI has none, so give it fake ones for these tests only.
+        for name, value in (("GROQ_API_KEY", "test-key"), ("OPENROUTER_API_KEY", ""), ("GNANI_API_KEY", "")):
+            patcher = patch.object(main, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     @patch("main._provider_chat_completion", return_value='{"decision":"SEARCH","query":"latest Real Madrid transfer updates"}')
     def test_router_searches_and_returns_a_targeted_query(self, provider):
         contents = [
