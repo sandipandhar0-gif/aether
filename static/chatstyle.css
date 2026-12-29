@@ -12,3 +12,38 @@ html.is-app .chat .message-actions{display:flex;gap:6px;margin-top:8px}
 html.is-app .chat .message-action{border:0!important;background:#15191b!important;color:#9aa6a8!important;border-radius:20px!important;padding:7px 14px;font-size:12px}
 html.is-app .chat .code-box{border-radius:14px}
 @media(prefers-reduced-motion:reduce){html.is-app .chat .message{animation:none}}
+
+
+/* Refined reply typography and source layout */
+html.is-app .chat .message.assistant .message-content.rich{line-height:1.72;overflow-wrap:anywhere}
+html.is-app .chat .message.assistant .message-content.rich p{margin:0 0 13px;white-space:pre-wrap}
+html.is-app .chat .message.assistant .message-content.rich h3,
+html.is-app .chat .message.assistant .message-content.rich h4{color:#f1f4f3;font-weight:650;line-height:1.35;letter-spacing:-.01em;margin:20px 0 9px}
+html.is-app .chat .message.assistant .message-content.rich h3{font-size:1.12em}
+html.is-app .chat .message.assistant .message-content.rich h4{font-size:1.04em}
+html.is-app .chat .message.assistant .message-content.rich ul,
+html.is-app .chat .message.assistant .message-content.rich ol{margin:5px 0 15px;padding-left:24px}
+html.is-app .chat .message.assistant .message-content.rich li{padding-left:3px;margin:0 0 7px}
+html.is-app .chat .message.assistant .message-content.rich strong{color:#f4f6f5;font-weight:650}
+html.is-app .chat .message.assistant .message-content.rich em{color:#d7e2df}
+html.is-app .chat .message.assistant .message-content.rich a{color:#78d8d2;text-decoration:none;border-bottom:1px solid rgba(120,216,210,.25)}
+html.is-app .chat .message.assistant .message-content.rich a:hover{border-bottom-color:#78d8d2}
+html.is-app .chat .message.assistant .message-content.rich hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:18px 0}
+html.is-app .chat .message.assistant .message-content.rich blockquote{margin:12px 0;padding:9px 14px;border-left:3px solid #3aa9a2;background:rgba(75,170,160,.07);border-radius:0 9px 9px 0;color:#b9cbc8}
+html.is-app .chat .message.assistant .message-content.rich table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:12px 0 17px;font-size:.91em}
+html.is-app .chat .message.assistant .message-content.rich th,
+html.is-app .chat .message.assistant .message-content.rich td{padding:9px 11px;text-align:left;border:1px solid rgba(255,255,255,.12);white-space:normal;min-width:90px}
+html.is-app .chat .message.assistant .message-content.rich th{background:rgba(70,150,145,.12);color:#e5f4f1;font-weight:650}
+html.is-app .chat .message.assistant .message-content.rich td{color:#d2dcda}
+html.is-app .chat .message.assistant .message-content.rich .code-box{margin:13px 0 16px;border-color:rgba(255,255,255,.13);background:#101516}
+html.is-app .chat .message.assistant .message-sources{display:flex;flex-wrap:wrap;align-items:center;gap:7px;width:100%;margin:14px 0 2px;padding:12px 0 0;border-top:1px solid rgba(255,255,255,.10)}
+html.is-app .chat .message.assistant .search-badge{flex:0 0 100%;width:max-content;font:600 10px/1.4 'DM Sans',sans-serif;letter-spacing:.04em;color:#9eafad;border:0;border-radius:0;padding:0;background:none}
+html.is-app .chat .message.assistant .source-chip{display:inline-flex;align-items:center;max-width:min(100%,280px);min-height:30px;padding:6px 10px;border:1px solid rgba(120,190,182,.16);border-radius:9px;background:rgba(120,190,182,.055);color:#a9c9c4;font-size:11px;line-height:1.35;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
+html.is-app .chat .message.assistant .source-chip:hover{border-color:rgba(120,190,182,.38);background:rgba(120,190,182,.10);box-shadow:none}
+html.is-app .chat .message.assistant .message-actions{display:flex;gap:8px;margin-top:10px}
+html.is-app .chat .message.assistant .message-time{margin-top:8px}
+@media(max-width:720px){
+ html.is-app .chat .message.assistant .message-content.rich{font-size:15.5px;line-height:1.7}
+ html.is-app .chat .message.assistant .message-content.rich table{font-size:.86em}
+ html.is-app .chat .message.assistant .source-chip{max-width:100%;flex:1 1 100%}
+}
