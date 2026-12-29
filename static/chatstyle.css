@@ -1,0 +1,14 @@
+/* App only: clean chat style. Replies flow on the screen; your messages are soft bubbles. */
+html.is-app .chat .message{animation:msg-in .25s ease-out}
+@keyframes msg-in{from{opacity:0;transform:translateY(8px)}}
+html.is-app .chat .message.user{max-width:82%;background:#1a2325!important;border:0!important;border-radius:22px 22px 6px 22px!important;box-shadow:none!important;padding:11px 16px}
+html.is-app .chat .message.assistant{width:100%;max-width:100%;background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:0 2px}
+html.is-app .chat .message.assistant::before,html.is-app .chat .message.assistant::after,html.is-app .chat .message.user::before,html.is-app .chat .message.user::after{display:none}
+html.is-app .chat .message.assistant .message-content::before{content:"AETHER";display:flex;align-items:center;height:22px;margin-bottom:8px;padding-left:30px;font:600 11px ui-monospace,monospace;letter-spacing:.2em;color:#2fd3d0;background:radial-gradient(circle at 8px 8px,#eaffff 0,#2fd3d0 5px,#08585a 10px,transparent 11px) 0 50%/22px 22px no-repeat}
+html.is-app .chat .message.assistant .message-content{font-size:16px;line-height:1.65;color:#e8ecec}
+html.is-app .chat .message-time{display:block;margin-top:4px;font-size:10px;opacity:.45}
+html.is-app .chat .message.assistant .message-time{text-align:left}
+html.is-app .chat .message-actions{display:flex;gap:6px;margin-top:8px}
+html.is-app .chat .message-action{border:0!important;background:#15191b!important;color:#9aa6a8!important;border-radius:20px!important;padding:7px 14px;font-size:12px}
+html.is-app .chat .code-box{border-radius:14px}
+@media(prefers-reduced-motion:reduce){html.is-app .chat .message{animation:none}}
