@@ -252,7 +252,7 @@ const voiceStatus=document.getElementById('voice-status');
 const SpeechRecognitionAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
 // App detection lives only in /static/app-mode.js. The app uses recording + server transcription.
 const nativeApp=window.AETHER_APP===true||document.documentElement.classList.contains('is-app');
-let voiceRecognition=null,voiceBaseText='',voiceLastError='',voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceTimer=null,voiceBusy=false;
+let voiceRecognition=null,voiceBaseText='',voiceLastError='',voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceTimer=null,voiceVadTimer=null,voiceAudioContext=null,voiceBusy=false;
 function setVoiceStatus(message){if(voiceStatus)voiceStatus.textContent=message||'';}
 function setVoiceListening(listening){
   voiceButton?.classList.toggle('is-listening',listening);
@@ -262,6 +262,8 @@ function setVoiceListening(listening){
 }
 function cleanupVoiceStream(){
   if(voiceTimer){clearTimeout(voiceTimer);voiceTimer=null;}
+  if(voiceVadTimer){clearInterval(voiceVadTimer);voiceVadTimer=null;}
+  if(voiceAudioContext){const context=voiceAudioContext;voiceAudioContext=null;if(context.state!=='closed')context.close().catch(()=>{});}
   if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null;}
   voiceRecorder=null;
   setVoiceListening(false);
@@ -301,7 +303,8 @@ async function startRecorderVoice(){
     voiceRecorder.ondataavailable=event=>{if(event.data?.size)voiceChunks.push(event.data);};
     voiceRecorder.onerror=()=>{cleanupVoiceStream();setVoiceStatus('Recording failed · please try again');};
     voiceRecorder.onstop=async()=>{
-      const blob=new Blob(voiceChunks,{type:voiceRecorder?.mimeType||'audio/webm'});
+      const recordedType=voiceRecorder?.mimeType||'audio/webm';
+      const blob=new Blob(voiceChunks,{type:recordedType});
       cleanupVoiceStream();
       if(!blob.size){setVoiceStatus('No audio captured · tap the mic and try again');return;}
       if(blob.size>8*1024*1024){setVoiceStatus('Recording too large · please speak for a shorter time');return;}
@@ -321,8 +324,38 @@ async function startRecorderVoice(){
     };
     voiceRecorder.start();
     setVoiceListening(true);
-    setVoiceStatus('Listening… tap the mic again to finish');
-    voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Finishing recording…');voiceRecorder.stop();}},20000);
+    setVoiceStatus('Listening… speak naturally; pause when you are done');
+    // Detect the end of an utterance after speech followed by a short silence.
+    // Audio remains in memory and continues through AETHER's existing Groq STT route.
+    try{
+      const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+      if(AudioContextClass){
+        voiceAudioContext=new AudioContextClass();
+        await voiceAudioContext.resume();
+        const analyser=voiceAudioContext.createAnalyser();
+        analyser.fftSize=512;
+        const source=voiceAudioContext.createMediaStreamSource(voiceStream);
+        source.connect(analyser);
+        const samples=new Uint8Array(analyser.fftSize);
+        let speechStarted=false,quietSince=0;
+        voiceVadTimer=window.setInterval(()=>{
+          if(voiceRecorder?.state!=='recording')return;
+          analyser.getByteTimeDomainData(samples);
+          let sum=0;
+          for(let i=0;i<samples.length;i++){const value=(samples[i]-128)/128;sum+=value*value;}
+          const rms=Math.sqrt(sum/samples.length);
+          if(rms>0.018){speechStarted=true;quietSince=0;}
+          else if(speechStarted){
+            if(!quietSince)quietSince=Date.now();
+            if(Date.now()-quietSince>=1100){
+              setVoiceStatus('Speech finished · transcribing…');
+              voiceRecorder.stop();
+            }
+          }
+        },100);
+      }
+    }catch(error){console.warn('AETHER voice activity detection unavailable',error);}
+    voiceTimer=window.setTimeout(()=>{if(voiceRecorder?.state==='recording'){setVoiceStatus('Recording limit reached · transcribing…');voiceRecorder.stop();}},20000);
   }catch(error){
     cleanupVoiceStream();
     const name=error?.name||'UnknownError';
@@ -434,7 +467,7 @@ async function boot(){
     document.getElementById('history-status').textContent='Chat history unavailable · You can still start a new chat';
   }
 }
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js?v=44').catch(console.warn));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/static/sw.js?v=45').catch(console.warn));
 (async()=>{const authed=await checkAuth();if(authed){await boot();return;}boot();let dismissed=false;try{dismissed=localStorage.getItem('aether-guest-dismissed')==='1';}catch{}if(!dismissed)document.getElementById('auth-overlay').classList.remove('hidden');})();
 /* AETHER What's New — first-time welcome vs latest release notes. */
 async function showWhatsNewIfNeeded(){

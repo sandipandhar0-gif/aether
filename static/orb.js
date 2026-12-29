@@ -22,8 +22,8 @@
       if(all.length>=before+2){const text=all[all.length-1].innerText.trim();if(text)$('orb-reply').textContent=text;}
     }
   }
-  const show=on=>{screen.hidden=!on;window.AETHER_ORB=on;if(!on){before=null;stopVoice();}else refresh();};
-  const stopVoice=()=>{window.Capacitor?.Plugins?.TextToSpeech?.stop().catch(()=>{});speaking=false;if(mic.classList.contains('is-listening'))mic.click();};
+  const show=on=>{screen.hidden=!on;window.AETHER_ORB=on;if(!on){before=null;window.AETHER_VOICE_LOOP=false;stopVoice();}else refresh();};
+  const stopVoice=()=>{window.AETHER_VOICE_LOOP=false;window.Capacitor?.Plugins?.TextToSpeech?.stop().catch(()=>{});speaking=false;if(mic.classList.contains('is-listening'))mic.click();};
   // Remember where the chat was, so only the new reply is shown on the orb screen.
   window.addEventListener('submit',e=>{if(e.target===form&&!screen.hidden){before=contents().length;$('orb-reply').textContent='';}},true);
   screen.querySelector('form').addEventListener('submit',e=>{
@@ -35,6 +35,9 @@
   $('orb').addEventListener('click',()=>{
     if(speaking){stopVoice();refresh();return;}
     if(send.disabled){$('orb-status').textContent='Still working on the last one…';return;}
+    // Start a voice session; tap again while listening to finish the current utterance.
+    // After AETHER speaks its reply, Jarvis mode automatically starts the next turn.
+    window.AETHER_VOICE_LOOP=true;
     mic.click();
   });
   $('orb-close').addEventListener('click',()=>show(false));

@@ -50,6 +50,8 @@ jobs:
       - name: Check browser JavaScript syntax
         run: |
           node --check static/app.js
+          node --check static/jarvis.js
+          node --check static/orb.js
           node --check static/talk.js
           node --check static/app-mode.js
           node --check static/sw.js

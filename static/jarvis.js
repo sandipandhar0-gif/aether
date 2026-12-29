@@ -50,10 +50,21 @@
   new MutationObserver(()=>{
     if(status.textContent.startsWith('Voice captured')&&input.value.trim()&&!send.disabled){status.textContent='';byVoice=true;form.requestSubmit();}
   }).observe(status,{childList:true,characterData:true,subtree:true});
-  // When the reply to a spoken message is complete, read it aloud.
+  // In orb voice sessions, speak the completed answer and then reopen the mic.
+  // The next recording uses the same transcription endpoint and normal chat submit path.
+  function listenAgain(){
+    if(!window.AETHER_VOICE_LOOP||!window.AETHER_ORB||send.disabled)return;
+    const mic=document.getElementById('voice-input');
+    if(!mic||mic.classList.contains('is-listening'))return;
+    window.setTimeout(()=>{
+      if(window.AETHER_VOICE_LOOP&&window.AETHER_ORB&&!send.disabled&&!mic.classList.contains('is-listening'))mic.click();
+    },450);
+  }
   new MutationObserver(()=>{
     if(!waiting||send.disabled)return;waiting=false;
     const all=chatBox.querySelectorAll('.message-content'),last=all[all.length-1];
-    if(last)speak(last.textContent);
+    if(last)speak(last.textContent).finally(listenAgain);
+    else listenAgain();
   }).observe(send,{attributes:true,attributeFilter:['disabled']});
+  window.AETHER_VOICE_LISTEN_AGAIN=listenAgain;
 })();
