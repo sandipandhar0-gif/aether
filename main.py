@@ -1648,7 +1648,8 @@ def chat(m: Msg, request: Request, pid=Depends(current_profile)):
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent]
     if image_parts and contents:
         contents[-1]["parts"].extend(image_parts)
-    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)\n    system += _language_reply_instruction(user)
+    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
+    system += _language_reply_instruction(user)
     web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search: system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Base current facts on that evidence, explain them in your usual voice, be clear about uncertainty, and do not invent sources."
     sources=[]; searched=False; error_code=None
@@ -1724,7 +1725,8 @@ def regenerate_chat(m: RegenerateMsg, request: Request, pid=Depends(current_prof
     recalled=recall(user,pid)
     memory_context=("Relevant remembered context. Use only when genuinely relevant; never force it:\n"+"\n".join("- "+item for item in recalled)) if recalled else "There are no relevant saved memories for this message."
     contents=[{"role":"model" if item["role"]=="assistant" else "user","parts":[{"text":item["content"]}]} for item in recent[:-1]]
-    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)\n    system += _language_reply_instruction(user)
+    system=(_aether_personality_prompt(get_personality_settings(pid))+"\n\n"+memory_context)
+    system += _language_reply_instruction(user)
     web_search, search_query = _web_search_decision(contents, user, m.web_search)
     if web_search:
         system += "\nWhen this question needs fresh information, use the live web search results provided with this request (or the search tool when available). Base current facts on that evidence, explain them in your usual voice, be clear about uncertainty, and do not invent sources."
