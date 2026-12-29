@@ -1,5 +1,5 @@
-/* Shows AETHER replies with headings, lists, bold text and code boxes.
-   Builds DOM nodes only (never innerHTML), so reply text cannot run as HTML. */
+/* Safe, lightweight Markdown renderer for AETHER replies.
+   Builds DOM nodes only; untrusted reply text is never inserted as HTML. */
 function copyText(text){
   if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(text);
   const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;opacity:0';
@@ -7,14 +7,23 @@ function copyText(text){
   return ok?Promise.resolve():Promise.reject();
 }
 function addInline(node,text){
-  text.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*)/).forEach(part=>{
-    if(!part)return;
-    let tag=null,body=part;
-    if(/^`[^`]+`$/.test(part)){tag='code';body=part.slice(1,-1);}
-    else if(/^\*\*.+\*\*$/.test(part)){tag='strong';body=part.slice(2,-2);}
-    if(!tag){node.append(body);return;}
-    const el=document.createElement(tag);el.textContent=body;node.append(el);
-  });
+  const pattern=/(`[^`\n]+`|\*\*[^\n]+?\*\*|~~[^\n]+?~~|\*[^\n*]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+  let last=0,match;
+  while((match=pattern.exec(text))){
+    if(match.index>last)node.append(document.createTextNode(text.slice(last,match.index)));
+    const part=match[0];let el=null,body=part;
+    if(part.startsWith('`')){el=document.createElement('code');body=part.slice(1,-1);}
+    else if(part.startsWith('**')){el=document.createElement('strong');body=part.slice(2,-2);}
+    else if(part.startsWith('~~')){el=document.createElement('del');body=part.slice(2,-2);}
+    else if(part.startsWith('*')){el=document.createElement('em');body=part.slice(1,-1);}
+    else{
+      const link=part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+      if(link){el=document.createElement('a');el.href=link[2];el.target='_blank';el.rel='noopener noreferrer';body=link[1];}
+    }
+    if(el){el.textContent=body;node.append(el);}else node.append(document.createTextNode(part));
+    last=pattern.lastIndex;
+  }
+  if(last<text.length)node.append(document.createTextNode(text.slice(last)));
 }
 function codeBox(code,lang){
   const box=document.createElement('div');box.className='code-box';
@@ -26,18 +35,29 @@ function codeBox(code,lang){
   const pre=document.createElement('pre');pre.textContent=code;
   head.append(name,btn);box.append(head,pre);return box;
 }
+function tableCells(line){return line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cell=>cell.trim());}
 function renderRich(el,text){
   text=String(text??'');el.dataset.raw=text;el.textContent='';el.classList.add('rich');
   const lines=text.split('\n');let para=[],list=null;
   const flush=()=>{if(!para.length)return;const p=document.createElement('p');addInline(p,para.join('\n'));el.append(p);para=[];};
+  const isTableRule=line=>/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
   for(let i=0;i<lines.length;i++){
     const line=lines[i];let m;
-    if((m=line.match(/^\s*```\s*([\w+#-]*)\s*$/))){
+    if((m=line.match(/^\s*```\s*([\w+#.-]*)\s*$/))){
       flush();list=null;const code=[];
       while(++i<lines.length&&!/^\s*```\s*$/.test(lines[i]))code.push(lines[i]);
       el.append(codeBox(code.join('\n'),m[1]));
+    }else if(i+1<lines.length&&line.includes('|')&&isTableRule(lines[i+1])){
+      flush();list=null;const headers=tableCells(line),table=document.createElement('table'),thead=document.createElement('thead'),tbody=document.createElement('tbody'),hr=document.createElement('tr');
+      headers.forEach(value=>{const th=document.createElement('th');addInline(th,value);hr.append(th);});thead.append(hr);i+=1;
+      while(i+1<lines.length&&lines[i+1].includes('|')&&lines[i+1].trim()){const tr=document.createElement('tr');tableCells(lines[++i]).forEach((value,index)=>{const td=document.createElement('td');addInline(td,value);tr.append(td);});tbody.append(tr);}
+      table.append(thead,tbody);el.append(table);
     }else if((m=line.match(/^#{1,4}\s+(.*)$/))){
-      flush();list=null;const h=document.createElement('h4');addInline(h,m[1]);el.append(h);
+      flush();list=null;const h=document.createElement(m[0].startsWith('# ')?'h3':'h4');addInline(h,m[1]);el.append(h);
+    }else if(/^\s*(---+|___+|\*\*\*+)\s*$/.test(line)){
+      flush();list=null;el.append(document.createElement('hr'));
+    }else if((m=line.match(/^\s*>\s?(.*)$/))){
+      flush();list=null;const q=document.createElement('blockquote');addInline(q,m[1]);el.append(q);
     }else if((m=line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/))){
       flush();const tag=m[2]?'OL':'UL';
       if(!list||list.tagName!==tag){list=document.createElement(tag);if(m[2])list.start=Number(m[2]);el.append(list);}
@@ -48,7 +68,7 @@ function renderRich(el,text){
   flush();
 }
 
-/* Live typing: shows the reply while it is written, then hands back a normal response. */
+/* Live typing: render partial text safely, then return the completed API response. */
 async function streamChat(bubbleEl,options){
   const res=await fetch('/api/chat/stream',options);
   if(!res.ok||!res.body)return res;
@@ -76,8 +96,7 @@ async function streamChat(bubbleEl,options){
         const messages={searching:'AETHER is exploring the web...',composing:'AETHER is shaping your answer...'};
         const next=messages[event.status];
         if(label&&next){label.textContent=next;bubbleEl.setAttribute('aria-label',next.replace(/\.\.\.$/,''));}
-        bubbleEl.dataset.phase=event.status;
-        continue;
+        bubbleEl.dataset.phase=event.status;continue;
       }
       if(typeof event.delta==='string'){text+=event.delta;if(!pending){pending=true;requestAnimationFrame(draw);}}
     }
